@@ -86,3 +86,15 @@ test('export keeps requested conditions and omits unknown assessment', () => {
   assert.equal(result.journal, '');
   assert.equal(result.abstract, paper.abstract);
  });
+
+test('comparison export records screened conditions, unknowns, sources and discrete years', () => {
+  const years = {field: 'geospatial.coverage_years', label: '覆盖年份', value: [2000, 2020], priority: 'required'};
+  const format = {field: 'format', label: '格式', value: ['CSV'], priority: 'preferred'};
+  const article = {...paper, dataProfile: {repositoryUrl: 'https://example.org/data'}, requirementsAssessment: {conditions: [
+    {...years, status: 'mismatch', actual: [2000, 2010, 2020], discreteYears: true, unit: '年', source: {quote: 'three snapshots', url: 'https://example.org/source'}},
+    {...format, status: 'unknown', reason: '缺少文件证据'},
+  ]}};
+  const text = exportBrief([article], '', {}, {conditions: [format, years]}, {}, true);
+  for (const fragment of ['2000、2010、2020', '格式：待核实', '缺少文件证据', 'three snapshots', 'https://example.org/data']) assert.ok(text.includes(fragment));
+  assert.ok(text.indexOf('必须 · 覆盖年份') < text.indexOf('偏好 · 格式'));
+});

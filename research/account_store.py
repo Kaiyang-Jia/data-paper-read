@@ -57,6 +57,11 @@ class AccountStore:
     def initialize(self):
         # Additive migrations: the existing users/favorites/history stay intact.
         statements = [
+            """CREATE TABLE IF NOT EXISTS research_projects (
+                user_id INTEGER NOT NULL, id VARCHAR(36) NOT NULL, name VARCHAR(160) NOT NULL,
+                candidate_count INTEGER NOT NULL, body MEDIUMTEXT NOT NULL,
+                revision INTEGER NOT NULL, updated_at BIGINT NOT NULL,
+                PRIMARY KEY(user_id, id))""",
             '''CREATE TABLE IF NOT EXISTS account_sessions (
                 token_hash VARCHAR(64) PRIMARY KEY, user_id INTEGER NOT NULL,
                 expires_at BIGINT NOT NULL, credential_stamp VARCHAR(64) NOT NULL)''',

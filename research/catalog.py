@@ -1,7 +1,35 @@
 """Normalize metadata and make the limits of paper-based evidence explicit."""
+import json
 import re
+from pathlib import Path
 from collections import Counter
 from urllib.parse import urlparse
+
+
+def load_profiles():
+    records = json.loads(Path(__file__).with_name('dataset_profiles.json').read_text(encoding='utf-8'))
+    profiles = {}
+    for doi, record in records.items():
+        attributes = {}
+        for field, raw in record['attributes'].items():
+            fact = dict(raw)
+            quote = fact.pop('quote', record['titleEvidence'])
+            attributes[field] = {**fact, 'status': 'reviewed', 'checkedAt': record['checkedAt'],
+                                 'source': {'url': 'https://doi.org/' + doi, 'quote': quote}}
+        profiles[doi] = {'datasetId': record['datasetId'], 'name': record['name'],
+                         'repositoryUrl': 'https://doi.org/' + record['datasetId'],
+                         'attributes': attributes}
+        if record.get('version'):
+            profiles[doi]['version'] = record['version']
+    return profiles
+
+
+REVIEWED_PROFILES = load_profiles()
+
+
+def dataset_profile(article):
+    doi = re.sub(r'^https?://(?:dx\.)?doi\.org/', '', str(article.get('doi') or '').strip(), flags=re.I).lower()
+    return article.get('dataProfile') or REVIEWED_PROFILES.get(doi)
 
 
 def normalize(article):
@@ -12,6 +40,9 @@ def normalize(article):
     item['doi'] = re.sub(r'^https?://(?:dx\.)?doi.org/', '', item['doi'], flags=re.I).lower()
     tags = item.get('tags') or []
     item['tags'] = [str(t).strip() for t in (tags if isinstance(tags, list) else re.split('[,，]', str(tags))) if str(t).strip()]
+    profile = dataset_profile(item)
+    if profile:
+        item['dataProfile'] = profile
     item['id'] = item['doi'] or item['url'] or item['title'].lower()
     if urlparse(item['url']).scheme not in ('http', 'https'):
         item['url'] = ''

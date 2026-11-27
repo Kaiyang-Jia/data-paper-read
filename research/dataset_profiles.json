@@ -1,0 +1,959 @@
+{
+  "10.5194/essd-18-3289-2026": {
+    "name": "OasisMap30",
+    "datasetId": "10.6084/m9.figshare.30798032",
+    "titleEvidence": "OasisMap30: a 30 m annual land cover dataset of China's oases from 1987 to 2024",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "土地覆盖"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "中国绿洲"
+        ],
+        "excludes": [
+          "中国",
+          "全球"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 30,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1987,
+          2024
+        ],
+        "unit": "年",
+        "coverage": "continuous"
+      },
+      "access": {
+        "value": [
+          "公开下载"
+        ],
+        "quote": "The full archive of OasisMap30 is freely available at https://doi.org/10.6084/m9.figshare.30798032"
+      }
+    }
+  },
+  "10.5194/essd-18-7071-2026": {
+    "name": "GACED30",
+    "datasetId": "10.5281/zenodo.18199675",
+    "titleEvidence": "Global 30 m annual cropland extent dynamics (2000–2024): a harmonized baseline of structural evolution and regional disparities",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "耕地范围"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "全球"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 30,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          2000,
+          2024
+        ],
+        "unit": "年",
+        "coverage": "continuous"
+      }
+    }
+  },
+  "10.5194/essd-18-6995-2026": {
+    "name": "AGPC",
+    "datasetId": "10.6084/m9.figshare.31338352",
+    "titleEvidence": "AGPC: an Annual 500 m Gridded Population (1990–2020) for China incorporating 3D building volume dynamics",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "人口"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "中国"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 500,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1990,
+          2020
+        ],
+        "unit": "年",
+        "coverage": "continuous"
+      }
+    }
+  },
+  "10.5194/essd-18-5329-2026": {
+    "name": "中国年度建筑高度",
+    "datasetId": "10.6084/m9.figshare.29918978",
+    "titleEvidence": "Mapping three decades of urban growth in China: a 30 m annual building height dataset (1990–2019)",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "建筑高度"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "中国"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 30,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1990,
+          2019
+        ],
+        "unit": "年",
+        "coverage": "continuous"
+      }
+    }
+  },
+  "10.5194/essd-18-2413-2026": {
+    "name": "NortheastChinaSoybeanYield20m",
+    "datasetId": "10.5281/zenodo.14263103",
+    "titleEvidence": "NortheastChinaSoybeanYield20m: an annual soybean yield dataset at 20 m in Northeast China from 2019 to 2023",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "大豆产量"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "中国东北"
+        ],
+        "excludes": [
+          "中国",
+          "全球"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 20,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          2019,
+          2023
+        ],
+        "unit": "年",
+        "coverage": "continuous"
+      }
+    }
+  },
+  "10.5194/essd-18-1103-2026": {
+    "name": "中国年度森林覆盖",
+    "datasetId": "10.5281/zenodo.18448036",
+    "titleEvidence": "1 km annual forest cover and plant functional type dataset for China from 1981 to 2023",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "森林覆盖",
+          "植物功能型"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "中国"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 1000,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1981,
+          2023
+        ],
+        "unit": "年",
+        "coverage": "continuous"
+      }
+    }
+  },
+  "10.5194/essd-18-1519-2026": {
+    "name": "中国生态系统服务",
+    "datasetId": "10.57760/sciencedb.20797",
+    "titleEvidence": "A 30 m spatial resolution dataset of ecosystem services in China for 2000, 2010, and 2020",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "生态系统服务"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "中国"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 30,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "三个时间截面"
+        ],
+        "excludes": [
+          "年度",
+          "逐月",
+          "逐日"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          2000,
+          2020
+        ],
+        "unit": "年",
+        "years": [
+          2000,
+          2010,
+          2020
+        ]
+      },
+      "license": {
+        "value": [
+          "CC-BY-4.0"
+        ],
+        "quote": "The dataset is made available at https://doi.org/10.57760/sciencedb.20797 under a CC-BY 4.0 license"
+      },
+      "access": {
+        "value": [
+          "公开下载"
+        ],
+        "quote": "The dataset is openly available at https://doi.org/10.57760/sciencedb.20797"
+      },
+      "format": {
+        "value": [
+          "TIFF"
+        ],
+        "quote": "All data are produced and generated in the ArcGIS10.3, with the format being TIFF."
+      }
+    }
+  },
+  "10.5194/essd-18-1683-2026": {
+    "name": "长三角三维风场",
+    "datasetId": "10.57760/sciencedb.23752",
+    "titleEvidence": "A 1 km hourly high-resolution 3D wind field dataset over the Yangtze River Delta incorporating dynamical downscaling, observational assimilation, and land use updates",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "风场"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "长三角"
+        ],
+        "excludes": [
+          "中国",
+          "全球"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 1000,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐小时"
+        ]
+      }
+    }
+  },
+  "10.5194/essd-18-7097-2026": {
+    "name": "南安第斯山积雪深度",
+    "datasetId": "10.5281/zenodo.21577171",
+    "titleEvidence": "Daily snow depth in the Southern Andes (2010–2024): a quality-controlled dataset from Chile and Argentina",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "积雪深度"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "南安第斯山"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐日"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          2010,
+          2024
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-6885-2026": {
+    "name": "GloSVeT",
+    "datasetId": "10.11888/RemoteSen.tpdc.303317",
+    "titleEvidence": "GloSVeT: a global 0.05° monthly mean surface soil and vegetation component temperature dataset (2003–2023)",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "土壤温度",
+          "植被温度"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "全球"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐月"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          2003,
+          2023
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-6225-2026": {
+    "name": "全球幼林扰动恢复年龄",
+    "datasetId": "10.5281/zenodo.22030377",
+    "titleEvidence": "A global 30 m disturbance-recovery age dataset for young natural and planted forests (1985–2024)",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "扰动恢复年龄"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "全球"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 30,
+        "unit": "米"
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1985,
+          2024
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-5995-2026": {
+    "name": "加拿大火险天气指数",
+    "datasetId": "10.5683/SP3/4B18XZ",
+    "titleEvidence": "A daily gridded dataset of the Fire Weather Index across Canada, with calculations based on the sun's elevation",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "火险天气指数"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "加拿大"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐日"
+        ]
+      }
+    }
+  },
+  "10.5194/essd-18-5739-2026": {
+    "name": "GLBD-FED",
+    "datasetId": "10.5281/zenodo.17895292",
+    "titleEvidence": "GLBD-FED: a global first-hand in-situ daily temperature dataset preferentially with a 00:00–24:00 UTC 24 h window (1981–2024)",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "气温"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "全球"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐日"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1981,
+          2024
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-5713-2026": {
+    "name": "POPE",
+    "datasetId": "10.5281/zenodo.12783504",
+    "titleEvidence": "POPE: an annual global half degree emission inventory for PFAS 1950–2020",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "PFAS排放"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "全球"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1950,
+          2020
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-5583-2026": {
+    "name": "南亚与东南亚水稻种植",
+    "datasetId": "10.5281/zenodo.21349862",
+    "titleEvidence": "Mapping paddy rice distribution and cropping intensity in South and Southeast Asia (1995–2024) at 30 m resolution",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "水稻分布",
+          "种植强度"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "南亚",
+          "东南亚"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 30,
+        "unit": "米"
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1995,
+          2024
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-5143-2026": {
+    "name": "GLO",
+    "datasetId": "10.5281/zenodo.17802333",
+    "titleEvidence": "Glacial Lake Observatory (GLO): annual dataset of glacial lakes in Nepal and transboundary catchments (2017–2024)",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "冰湖"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "尼泊尔及跨境流域"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          2017,
+          2024
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-4563-2026": {
+    "name": "NZ-BeachTopo30",
+    "datasetId": "10.5281/zenodo.17785546",
+    "titleEvidence": "NZ-BeachTopo30: a national-scale and full-coverage 30 m beach topography dataset for New Zealand reconstructed by fusing ICESat-2 and Sentinel-2",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "海滩地形"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "新西兰海滩"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 30,
+        "unit": "米"
+      }
+    }
+  },
+  "10.5194/essd-18-4373-2026": {
+    "name": "CropPlantHarvest",
+    "datasetId": "10.5281/zenodo.16967482",
+    "titleEvidence": "CropPlantHarvest: a 500 m annual dataset of crop planting and harvesting dates (2001–2024) of the U.S. Midwest",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "播种日期",
+          "收获日期"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "美国中西部"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 500,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          2001,
+          2024
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-4219-2026": {
+    "name": "TPLake-MED",
+    "datasetId": "10.5281/zenodo.19205532",
+    "titleEvidence": "TPLake-MED: a monthly extent dataset for lakes on the Tibetan Plateau",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "湖泊范围"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "青藏高原"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐月"
+        ]
+      }
+    }
+  },
+  "10.5194/essd-18-4155-2026": {
+    "name": "PolyU2025 SLA",
+    "datasetId": "10.5281/zenodo.17810525",
+    "titleEvidence": "PolyU2025 SLA: a global 0.25° × 0.25° monthly sea-level anomaly dataset (1993–2024) determined from satellite altimetry for sea-level and climate change research",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "海平面异常"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "全球海洋"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐月"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1993,
+          2024
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-3757-2026": {
+    "name": "全球海洋溶解氧",
+    "datasetId": "10.5281/zenodo.19705526",
+    "titleEvidence": "Global monthly ocean dissolved oxygen (1960–2023) reconstructed to 5902 m with BLENDR, a Bayesian-optimized ensemble learning framework",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "溶解氧"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "全球海洋"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐月"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1960,
+          2023
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-3711-2026": {
+    "name": "CNPS-Met",
+    "datasetId": "10.12072/ncdc.nieer.db6972.2025",
+    "titleEvidence": "A 25 km daily gridded dataset of meteorological variables and high-impact weather events for new-type power systems in China",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "气象变量",
+          "高影响天气事件"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "中国"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 25000,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐日"
+        ]
+      }
+    }
+  },
+  "10.5194/essd-18-3449-2026": {
+    "name": "全球逐月夜间灯光",
+    "datasetId": "10.25442/hku.31321315.v2",
+    "titleEvidence": "A temporally consistent global 500 m-resolution monthly VIIRS-like nighttime light dataset (1992–2024)",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "夜间灯光"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "全球"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 500,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐月"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1992,
+          2024
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-2999-2026": {
+    "name": "全球逐日二氧化氮",
+    "datasetId": "10.5281/zenodo.13842191",
+    "titleEvidence": "Improved global daily nitrogen dioxide concentrations from 2005 to 2023 derived using a deep learning approach",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "二氧化氮浓度"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "全球"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐日"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          2005,
+          2023
+        ],
+        "unit": "年",
+        "coverage": "continuous",
+        "quote": "we construct a continuous global daily NO2 concentration (https://doi.org/10.5281/zenodo.13842191, Mu and Tao, 2025) spanning from 2005 to 2023 at a 0.1° resolution"
+      }
+    }
+  },
+  "10.5194/essd-18-2929-2026": {
+    "name": "DeepFlux",
+    "datasetId": "10.12157/IOCAS.20250823.001",
+    "titleEvidence": "Global open-ocean daily turbulent heat flux dataset (1992–2020) from SSM/I via deep learning",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "湍流热通量"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "全球开阔海洋"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "逐日"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1992,
+          2020
+        ],
+        "unit": "年"
+      }
+    },
+    "version": "1.0"
+  },
+  "10.5194/essd-18-2907-2026": {
+    "name": "CCAV-10m",
+    "datasetId": "10.57760/sciencedb.31077",
+    "titleEvidence": "CCAV-10m: an annual spatiotemporal dataset for eastern coastal China’s wetland vegetation by integrating Sentinel-1/2 observations via deep learning",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "湿地植被"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "中国东部沿海"
+        ],
+        "excludes": [
+          "中国",
+          "全球"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      }
+    }
+  },
+  "10.5194/essd-18-2703-2026": {
+    "name": "北极主要河流河冰",
+    "datasetId": "10.5281/zenodo.17054619",
+    "titleEvidence": "A harmonized 2000–2024 dataset of daily river ice concentration and annual phenology for major Arctic rivers",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "河冰浓度",
+          "河冰物候"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "北极主要河流"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          2000,
+          2024
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-2227-2026": {
+    "name": "美国玉米与大豆种植分布",
+    "datasetId": "10.6084/m9.figshare.28934993.v2",
+    "titleEvidence": "An accurate 10 m annual crop map product of maize and soybean across the United States",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "玉米分布",
+          "大豆分布"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "美国"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 10,
+        "unit": "米"
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      }
+    }
+  },
+  "10.5194/essd-18-875-2026": {
+    "name": "中国土地利用变化碳排放",
+    "datasetId": "10.5281/zenodo.14557386",
+    "titleEvidence": "Annual carbon emissions from land-use change in China from 1000 to 2019",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "土地利用变化碳排放"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "中国"
+        ]
+      },
+      "geospatial.frequency": {
+        "value": [
+          "年度"
+        ]
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1000,
+          2019
+        ],
+        "unit": "年"
+      }
+    }
+  },
+  "10.5194/essd-18-759-2026": {
+    "name": "中国土壤有机碳密度",
+    "datasetId": "10.6084/m9.figshare.27290310.v2",
+    "titleEvidence": "A 1 km soil organic carbon density dataset with depth of 20 and 100 cm from 1985 to 2020 in China",
+    "checkedAt": "2026-11-24",
+    "attributes": {
+      "variables": {
+        "value": [
+          "土壤有机碳密度"
+        ]
+      },
+      "geospatial.region": {
+        "value": [
+          "中国"
+        ]
+      },
+      "geospatial.resolution_m": {
+        "value": 1000,
+        "unit": "米"
+      },
+      "geospatial.coverage_years": {
+        "value": [
+          1985,
+          2020
+        ],
+        "unit": "年"
+      }
+    }
+  }
+}

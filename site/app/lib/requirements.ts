@@ -5,8 +5,8 @@ export const framework = registry as { version: string; common: Field[]; domains
 export type Condition = {field: string; priority: 'required' | 'preferred'; value: string[] | number | number[]};
 export type Requirements = {version: string; domains: string[]; conditions: Condition[]};
 export type Draft = {domains: string[]; values: Record<string, {text: string; priority: 'required' | 'preferred'}>; custom: {label: string; text: string; priority: 'required' | 'preferred'}[]};
-export type Assessment = {status: 'match' | 'mismatch' | 'unknown' | 'not-assessed'; note: string; conditions: (Condition & {label: string; unit?: string; status: string; reason: string; actual?: unknown; source?: {url: string; quote: string; checkedAt: string; status: string}})[]};
-export type DataProfile = {datasetId: string; name?: string; version?: string; paperDois?: string[]; attributes: Record<string, {value: unknown; unit?: string; status: string; checkedAt?: string; source?: {url: string; quote: string}}>};
+export type Assessment = {status: 'match' | 'mismatch' | 'unknown' | 'not-assessed'; note: string; conditions: (Condition & {label: string; unit?: string; status: string; reason: string; actual?: unknown; discreteYears?: boolean; source?: {url: string; quote: string; checkedAt: string; status: string}})[]};
+export type DataProfile = {datasetId: string; repositoryUrl?: string; name?: string; version?: string; paperDois?: string[]; attributes: Record<string, {value: unknown; unit?: string; years?: number[]; status: string; checkedAt?: string; source?: {url: string; quote: string}}>};
 export const emptyDraft = (): Draft => ({domains: [], values: {}, custom: []});
 export function activeFields(draft: Draft): Field[] {
   return [...framework.common, ...framework.domains.filter(d => draft.domains.includes(d.id)).flatMap(d => d.fields)];
@@ -45,3 +45,15 @@ export function offlineAssessment(requirements: Requirements): Assessment {
   const fields = activeFields({domains: requirements.domains, values: {}, custom: []});
   return {status: requirements.conditions.some(c => c.priority === 'required') ? 'unknown' : 'not-assessed', note: '离线模式只提供线索，条件需由后端基于核验属性判断。', conditions: requirements.conditions.map(c => ({...c, label: fields.find(f => f.id === c.field)?.label || c.field.slice(7), status: 'unknown', reason: '离线模式未执行属性核验'}))};
 }
+
+export function requirementsDraft(requirements: Requirements) {
+  const draft = emptyDraft();
+  draft.domains = requirements.domains;
+  for (const condition of requirements.conditions) {
+    const entry = {text: Array.isArray(condition.value) ? condition.value.join(condition.field.endsWith('coverage_years') ? '–' : '，') : String(condition.value), priority: condition.priority};
+    if (condition.field.startsWith('custom:')) draft.custom.push({...entry, label: condition.field.slice(7)});
+    else draft.values[condition.field] = entry;
+  }
+  return draft;
+}
+

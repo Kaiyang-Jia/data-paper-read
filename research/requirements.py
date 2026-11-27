@@ -69,6 +69,19 @@ def validate_requirements(payload):
     return {'version': FRAMEWORK['version'], 'domains': list(dict.fromkeys(domains)), 'conditions': normalized}
 
 
+VALUE_ALIASES = {
+    'geospatial.region': {'全国': '中国', '中国全国': '中国', '中国全境': '中国',
+                          'china': '中国', 'global': '全球'},
+    'geospatial.frequency': {'逐年': '年度', '每年': '年度', 'annual': '年度',
+                             'monthly': '逐月', '月度': '逐月', 'daily': '逐日', '每日': '逐日'}
+}
+
+
+def normalized_set(field, values):
+    aliases = VALUE_ALIASES.get(field, {})
+    return {aliases.get(v.strip().casefold(), v.strip().casefold()) for v in values}
+
+
 def compare_condition(condition, fact):
     spec = definition(condition['field'])
     result = {**condition, 'label': spec['label'], 'unit': spec.get('unit', ''),
@@ -95,17 +108,24 @@ def compare_condition(condition, fact):
     expected = condition['value']
     operator = spec['operator']
     if spec['type'] == 'set':
-        wanted = {v.strip().casefold() for v in expected}
-        actual = {v.strip().casefold() for v in value}
+        wanted = normalized_set(condition['field'], expected)
+        actual = normalized_set(condition['field'], value)
+        excluded = normalized_set(condition['field'], fact.get('excludes', []))
+        ruled_out = bool(wanted & excluded) if operator == 'includes_all' else wanted <= excluded
         passed = wanted <= actual if operator == 'includes_all' else bool(wanted & actual)
-        if not passed and fact.get('complete') is not True:
+        if not passed and not ruled_out and fact.get('complete') is not True:
             result['reason'] = '已记录属性未命中条件，但取值是否完整尚不明确'
             return result
     elif spec['type'] == 'number':
         passed = value >= expected if operator == 'at_least' else value <= expected
     else:
         passed = value[0] <= expected[0] and value[1] >= expected[1]
-        if passed and fact.get('coverage') != 'continuous':
+        if fact.get('years'):
+            years = set(fact['years'])
+            passed = all(year in years for year in range(expected[0], expected[1] + 1))
+            result['actual'] = sorted(years)
+            result['discreteYears'] = True
+        elif passed and fact.get('coverage') != 'continuous':
             result['reason'] = '年份端点覆盖需求，但区间内是否连续完整尚未核验'
             return result
     result['status'] = 'match' if passed else 'mismatch'

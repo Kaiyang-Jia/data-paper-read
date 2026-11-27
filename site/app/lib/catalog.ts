@@ -21,10 +21,11 @@ export type Article = {
 };
 export type Catalog = {
   articles: Article[];
-  summary: { generatedAt?: string; source?: string; totalCount?: number; subjects?: string[]; journals?: string[]; years?: string[]; subjectCounts?: Record<string, number>; latestPublishDate?: string };
+  summary: { generatedAt?: string; source?: string; totalCount?: number; subjects?: string[]; journals?: string[]; years?: string[]; subjectCounts?: Record<string, number>; latestPublishDate?: string; latestBatchCount?: number; recent7Count?: number; recent30Count?: number };
   pagination?: {page: number; total: number; size: number};
   capabilities?: {
     assistant: boolean;
+    datasetProfiles?: boolean;
     generationConfigured?: boolean;
     semanticConfigured?: boolean;
   };
@@ -46,6 +47,43 @@ export function sourceUrl(a: Article) {
   } catch {
     return "";
   }
+}
+export function repositoryUrlOf(a: Article) {
+  const raw = a.dataProfile?.repositoryUrl?.trim() || "";
+  if (!raw) return "";
+  try {
+    const url = new URL(raw);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+export function formatBibtex(a: Article) {
+  const year = (a.publishDate || "").slice(0, 4) || "n.d.";
+  const firstAuthor = (a.authors || "datapaper").split(/[,;]/)[0].trim().split(/\s+/).pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "datapaper";
+  const key = `${firstAuthor}${year}`;
+  const lines = [
+    `@article{${key},`,
+    `  title = {${a.title}},`,
+    ...(a.authors ? [`  author = {${a.authors}},`] : []),
+    ...(a.journal ? [`  journal = {${a.journal}},`] : []),
+    ...(year !== "n.d." ? [`  year = {${year}},`] : []),
+    ...(a.doi ? [`  doi = {${a.doi}},`] : []),
+    ...(sourceUrl(a) ? [`  url = {${sourceUrl(a)}},`] : []),
+    `}`,
+  ];
+  return lines.join("\n");
+}
+export function formatGbt7714(a: Article) {
+  const year = (a.publishDate || "").slice(0, 4);
+  const parts = [
+    a.authors ? `${a.authors}.` : "",
+    `${a.title}[J].`,
+    a.journal ? `${a.journal},` : "",
+    year ? `${year}.` : "",
+    a.doi ? `DOI:${a.doi}.` : sourceUrl(a),
+  ].filter(Boolean);
+  return parts.join(" ");
 }
 // Exclude processing notices and placeholder values from presentation only.
 export function contentText(value?: string): string {
@@ -166,9 +204,10 @@ export function exportBrief(
   notes: Record<string, string>,
   requirements?: Requirements,
   labels: Record<string, string> = {},
+  comparison = false,
 ) {
   return [
-    "# DataPaper · 科研数据候选清单",
+    comparison ? "# DataPaper · 数据集比较" : "# DataPaper · 科研数据候选清单",
     "",
     `导出时间：${new Date().toISOString()}`,
     ...(query ? [`研究需求：${query}`] : []),
@@ -182,6 +221,7 @@ export function exportBrief(
       a.doi ? `DOI：${a.doi}` : "",
       sourceUrl(a) ? `原文：${sourceUrl(a)}` : "",
       "",
+      ...(comparison ? comparisonNotes(a, requirements, labels) : []),
       a.abstract ? `摘要：${a.abstract}` : "",
       a.interpretationCn ? `内容简介：${a.interpretationCn}` : "",
       "",
@@ -190,4 +230,29 @@ export function exportBrief(
       "",
     ]),
   ].join("\n");
+}
+
+function comparisonNotes(article: Article, requirements: Requirements | undefined, labels: Record<string, string>) {
+  const profile = article.dataProfile;
+  const notes: string[] = [];
+  if (profile?.name) notes.push(`数据集：${profile.name}`);
+  if (/^https?:\/\//i.test(profile?.repositoryUrl || '')) notes.push(`数据仓库：${profile?.repositoryUrl}`);
+  const conditions = [...(requirements?.conditions || [])].sort((a,b) => Number(b.priority === 'required') - Number(a.priority === 'required'));
+  for (const condition of conditions) {
+    const item = article.requirementsAssessment?.conditions.find(c => c.field === condition.field);
+    const status = item?.status === 'match' ? '符合' : item?.status === 'mismatch' ? '不符合' : '待核实';
+    const actual = Array.isArray(item?.actual) ? item.actual.join(condition.field.endsWith('coverage_years') && !item.discreteYears ? '–' : '、') : item?.actual;
+    notes.push(`- ${condition.priority === 'required' ? '必须' : '偏好'} · ${item?.label || labels[condition.field] || condition.field}：${status}${actual == null ? '' : `（${actual} ${item?.unit || ''}）`}`);
+    if (status === '待核实') notes.push(`  ${item?.reason || '目录中未找到当前记录'}`);
+    if (item?.source) notes.push(`  依据：${item.source.quote}（${item.source.url}）`);
+  }
+  if (!conditions.length) {
+    for (const [field, fact] of Object.entries(profile?.attributes || {})) {
+      const value = fact.years || fact.value;
+      const actual = Array.isArray(value) ? value.join(field.endsWith('coverage_years') && !fact.years ? '–' : '、') : value;
+      notes.push(`- ${labels[field] || field}：${actual} ${fact.unit || ''}`);
+      if (fact.source) notes.push(`  依据：${fact.source.quote}（${fact.source.url}）`);
+    }
+  }
+  return notes;
 }

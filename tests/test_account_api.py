@@ -74,6 +74,39 @@ class AccountAPITest(unittest.TestCase):
         self.assertEqual(self.library()['history'], [])
         self.assertEqual(len(self.library()['favorites']), 1)
 
+    def test_project_round_trip_and_independent_screening_decisions(self):
+        self.start()
+        project = {'id': '5321c7e5-3e93-4704-b405-f8745054743b', 'revision': 0,
+                   'name': '覆盖范围比较', 'question': '哪些数据覆盖中国绿洲？',
+                   'requirements': {'domains': ['geospatial'], 'conditions': [
+                       {'field': 'geospatial.region', 'priority': 'required', 'value': ['中国绿洲']}]},
+                   'candidates': [{'article': PAPER, 'status': 'excluded', 'reason': '年份不足'}]}
+        first = self.post('project/save', project)
+        self.assertEqual(first.status_code, 200)
+        saved = first.get_json()
+        self.assertEqual(self.post('project/save', project).get_json(), saved)
+        other = server.app.test_client()
+        headers = self.start(other, 'other@example.invalid')
+        self.assertEqual(other.get('/api/account/projects', headers=headers).get_json()['projects'], [])
+        self.assertEqual(other.post('/api/account/project/open', json={'id': saved['id']}, headers=headers).status_code, 404)
+        other_project = {**project, 'id': '53ba6471-fb14-4209-ab13-be41d78c760b', 'name': '另一课题',
+                         'candidates': [{'article': PAPER, 'status': 'adopted', 'reason': '满足该课题要求'}]}
+        self.assertEqual(self.post('project/save', other_project).status_code, 200)
+        self.assertEqual(self.post('logout', {}).status_code, 200)
+        self.start(register=False)
+        self.assertEqual(self.post('project/open', {'id': saved['id']}).get_json(), saved)
+        summary = self.client.get('/api/account/projects', headers=self.headers).get_json()['projects']
+        self.assertEqual({s['name'] for s in summary}, {'覆盖范围比较', '另一课题'})
+        self.assertTrue(all(s['count'] == 1 for s in summary))
+        changed = self.post('project/save', {**saved, 'name': '更新后'}).get_json()
+        self.assertEqual(changed['revision'], 2)
+        stale = self.post('project/save', {**saved, 'name': '过期修改'})
+        self.assertEqual((stale.status_code, stale.get_json()['code']), (409, 'project_conflict'))
+        self.assertEqual(self.post('project/open', {'id': saved['id']}).get_json(), changed)
+        for bad in ({'candidates': [project['candidates'][0]] * 2}, {'revision': True},
+                    {'requirements': {'domains': ['unsupported']}}, {'candidates': [{'article': PAPER, 'status': 'bad'}]}):
+            self.assertEqual(self.post('project/save', {**changed, **bad}).status_code, 400)
+
     def test_csrf_validation_and_no_private_caching(self):
         self.start()
         response = self.client.post('/api/account/favorite', json={'article': PAPER, 'favorite': True})

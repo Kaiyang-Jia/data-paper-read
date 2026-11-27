@@ -1,4 +1,6 @@
 """Synthetic fixtures test decisions; they are not real dataset attributes."""
+import json
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 import app as server
@@ -101,6 +103,42 @@ class RequirementsTest(unittest.TestCase):
         with patch.object(server, 'articles_data', [paper]), patch.object(server.FAISS_STORE, 'search', return_value=[]), patch.object(server, 'generate_ai_recommendation', return_value=output):
             response = server.app.test_client().post('/api/research-assistant', json={'message': 'clinical patient', 'requirements': requirement(), 'dataProfile': output['recommendations'][0]['dataProfile']}).get_json()
         self.assertEqual(response['recommendations'][0]['requirementsAssessment']['status'], 'unknown')
+
+    def test_real_profiles_across_discovery_lookup_and_research(self):
+        from research.catalog import REVIEWED_PROFILES
+        snapshot = Path(__file__).resolve().parents[1] / 'site/public/data/articles.json'
+        papers = json.loads(snapshot.read_text(encoding='utf-8'))['articles']
+        by_doi = {p['doi']: p for p in papers}
+        for doi, profile in REVIEWED_PROFILES.items():
+            self.assertIn(profile['datasetId'], by_doi[doi]['abstract'])
+            for fact in profile['attributes'].values():
+                self.assertTrue(fact['source']['quote'].strip())
+        oasis = '10.5194/essd-18-3289-2026'
+        ecosystem = '10.5194/essd-18-1519-2026'
+        unprofiled = next(k for k in by_doi if k not in REVIEWED_PROFILES)
+        conditions = [
+            {'field': 'geospatial.region', 'value': ['全国']},
+            {'field': 'geospatial.coverage_years', 'value': [2000, 2020]},
+            {'field': 'geospatial.resolution_m', 'value': 30},
+            {'field': 'format', 'value': ['CSV'], 'priority': 'preferred'},
+        ]
+        req = {'domains': ['geospatial'], 'conditions': conditions}
+        client = server.app.test_client()
+        with patch.object(server, 'articles_data', papers):
+            page = client.get('/api/catalog/page?withProfile=1&size=50').get_json()
+            self.assertEqual({a['doi'] for a in page['articles']}, set(REVIEWED_PROFILES))
+            response = client.post('/api/catalog/lookup', json={'keys': [oasis, ecosystem, unprofiled], 'requirements': req}).get_json()
+            compared = {a['doi']: a['requirementsAssessment'] for a in response['articles']}
+            def statuses(doi):
+                return [c['status'] for c in compared[doi]['conditions']]
+            self.assertEqual(statuses(oasis), ['mismatch', 'match', 'match', 'unknown'])
+            self.assertEqual(statuses(ecosystem), ['match', 'mismatch', 'match', 'unknown'])
+            self.assertTrue(compared[ecosystem]['conditions'][1]['discreteYears'])
+            self.assertEqual(statuses(unprofiled), ['unknown'] * 4)
+            self.assertEqual(client.post('/api/catalog/lookup', json={'keys': [oasis] * 5, 'requirements': req}).status_code, 400)
+            with patch.object(server, 'articles_data', [by_doi[oasis]]), patch.object(server.FAISS_STORE, 'search', return_value=[]), patch.object(server, 'generate_ai_recommendation', return_value=None):
+                search = client.post('/api/research-assistant', json={'message': 'OasisMap30', 'requirements': req}).get_json()
+                self.assertEqual(search['recommendations'][0]['requirementsAssessment'], compared[oasis])
 
     def test_framework_api_uses_shared_registry(self):
         self.assertEqual(server.app.test_client().get('/api/requirements/framework').get_json(), FRAMEWORK)

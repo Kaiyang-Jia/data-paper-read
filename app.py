@@ -28,7 +28,7 @@ except ImportError as e:
     DBHelper = None
     print(f"警告：无法导入数据库工具类，将回退到使用JSON文件: {e}")
 
-from research.catalog import catalog, expand_terms, evidence
+from research.catalog import catalog, dataset_profile, expand_terms, evidence
 from research.mobile import register_mobile_api
 from research.accounts import register_account_api
 from research.account_store import AccountStore
@@ -344,7 +344,7 @@ def serialize_recommendation(candidate, reason=''):
         'doi': article.get('doi', ''),
         'url': article.get('url', ''),
         'authors': article.get('authors', ''),
-        'dataProfile': article.get('dataProfile'),
+        'dataProfile': dataset_profile(article),
         'matchedTerms': candidate.get('matchedTerms', []),
         'evidence': evidence(article, candidate.get('matchedTerms', [])),
         'retrievalMethod': 'hybrid' if candidate.get('semanticScore', 0) >= 0.35 else 'keyword',
@@ -983,9 +983,28 @@ def research_catalog_page():
     subject = request.args.get('subject', '')
     journal = request.args.get('journal', '')
     year = request.args.get('year', '')
+    days_raw = request.args.get('days', '').strip()
+    days = 0
+    if days_raw:
+        try:
+            days = max(0, min(365, int(days_raw)))
+        except ValueError:
+            return jsonify({'message': '时间范围参数无效'}), 400
+    profiles_only = request.args.get('withProfile') == '1'
+    latest_date_str = full['summary'].get('latestPublishDate') or ''
+    cutoff_str = ''
+    if days > 0 and len(latest_date_str) >= 10:
+        try:
+            from datetime import datetime as _dt, timedelta as _td
+            anchor = _dt.strptime(latest_date_str[:10], '%Y-%m-%d')
+            cutoff_str = (anchor - _td(days=days - 1)).strftime('%Y-%m-%d')
+        except ValueError:
+            cutoff_str = ''
     filtered = [a for a in items if (not subject or a['Subject'] == subject)
+                and (not profiles_only or a.get('dataProfile'))
                 and (not journal or a['journal'] == journal)
                 and (not year or a['publishDate'].startswith(year))
+                and (not cutoff_str or (a['publishDate'] and a['publishDate'][:10] >= cutoff_str))
                 and (not query or score(a) > 0)]
     order = request.args.get('sort', 'newest')
     if order == 'relevance' and query:
@@ -999,21 +1018,47 @@ def research_catalog_page():
         return jsonify({'message': '分页参数无效'}), 400
     page = min(page, max(1, (len(filtered) + size - 1) // size))
     full['summary']['years'] = sorted({a['publishDate'][:4] for a in items if len(a['publishDate']) >= 4}, reverse=True)
+    if len(latest_date_str) >= 10:
+        try:
+            from datetime import datetime as _dt, timedelta as _td
+            anchor = _dt.strptime(latest_date_str[:10], '%Y-%m-%d')
+            c7 = (anchor - _td(days=6)).strftime('%Y-%m-%d')
+            c30 = (anchor - _td(days=29)).strftime('%Y-%m-%d')
+            full['summary']['latestBatchCount'] = sum(1 for a in items if a['publishDate'][:10] == latest_date_str[:10])
+            full['summary']['recent7Count'] = sum(1 for a in items if a['publishDate'][:10] >= c7)
+            full['summary']['recent30Count'] = sum(1 for a in items if a['publishDate'][:10] >= c30)
+        except ValueError:
+            pass
     return jsonify({'articles': filtered[(page-1)*size:page*size], 'summary': full['summary'],
                     'pagination': {'page': page, 'total': len(filtered), 'size': size},
-                    'capabilities': {'assistant': True}})
+                    'capabilities': {'assistant': True, 'datasetProfiles': True}})
 
 
 @app.route('/api/catalog/lookup', methods=['POST'])
 def research_catalog_lookup():
     if not articles_data:
         load_from_database() or load_cached_data()
-    keys = (request.get_json(silent=True) or {}).get('keys', [])
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'message': '需要论文标识列表'}), 400
+    keys = payload.get('keys', [])
     if not isinstance(keys, list) or len(keys) > 500 or any(not isinstance(k, str) for k in keys):
         return jsonify({'message': '论文标识无效'}), 400
     requested = {k.strip().lower() for k in keys}
-    return jsonify({'articles': [a for a in catalog(articles_data, DATA_SOURCE)['articles']
-                    if (a.get('doi') or a.get('url') or a.get('title', '')).strip().lower() in requested]})
+    comparing = 'requirements' in payload
+    if comparing:
+        if len(keys) > 4:
+            return jsonify({'message': '最多比较 4 套候选数据'}), 400
+        try:
+            requirements = validate_requirements(payload['requirements'])
+        except ValueError as error:
+            return jsonify({'message': str(error)}), 400
+    found = [a for a in catalog(articles_data, DATA_SOURCE)['articles']
+             if (a.get('doi') or a.get('url') or a.get('title', '')).strip().lower() in requested]
+    if comparing:
+        for article in found:
+            article['requirementsAssessment'] = assess_requirements(requirements, article.get('dataProfile'))
+    return jsonify({'articles': found})
 
 
 def mobile_catalog():

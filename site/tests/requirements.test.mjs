@@ -5,7 +5,7 @@ import ts from 'typescript';
 const registry = JSON.parse(await readFile(new URL('../public/data/requirements-framework.json', import.meta.url), 'utf8'));
 const source = (await readFile(new URL('../app/lib/requirements.ts', import.meta.url), 'utf8')).replace("import registry from '../../public/data/requirements-framework.json';", `const registry = ${JSON.stringify(registry)};`);
 const js = ts.transpileModule(source, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022}}).outputText;
-const {emptyDraft, buildRequirements, offlineAssessment} = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const {emptyDraft, buildRequirements, offlineAssessment, requirementsDraft} = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 test('no default domain or constraints', () => { assert.deepEqual(buildRequirements(emptyDraft()), {version: '1.0', domains: [], conditions: []}); });
 test('multiple domains preserve threshold and preference', () => {
   const draft = emptyDraft(); draft.domains = ['medicine', 'computing'];
@@ -25,4 +25,13 @@ test('custom names cannot collide and require values', () => {
 test('offline results never assert verified matches', () => {
   const draft = emptyDraft(); draft.values.format = {text: 'CSV', priority: 'required'};
   const result = offlineAssessment(buildRequirements(draft)); assert.equal(result.status, 'unknown'); assert.equal(result.conditions[0].label, '文件格式');
+});
+
+test('reopened project restores ranges, preferences and custom conditions to the search form', () => {
+  const req = {version:'1.0', domains:['geospatial'], conditions:[
+    {field:'geospatial.coverage_years', priority:'required', value:[2000,2020]},
+    {field:'geospatial.resolution_m', priority:'preferred', value:30},
+    {field:'custom:属性', priority:'preferred', value:['甲','乙']},
+  ]};
+  assert.deepEqual(buildRequirements(requirementsDraft(req)), req);
 });

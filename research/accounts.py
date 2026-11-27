@@ -8,6 +8,7 @@ from flask import Blueprint, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.exceptions import BadRequest
 
+from research import projects
 from research.account_store import AccountStore, NoteConflict, NoteTooLong
 
 
@@ -168,6 +169,31 @@ def register_account_api(app, backend, normalize_article):
             return jsonify(message='账户已更新，请重新登录。'), 409
         session.clear()
         return jsonify(user=None, csrfToken=csrf(), message='密码已修改，请使用新密码重新登录。')
+
+    @api.get('/projects')
+    @required
+    def project_list():
+        return jsonify(projects=projects.list_projects(store(), g.account_user['id']))
+
+    @api.post('/project/open')
+    @required
+    def project_open():
+        try:
+            identifier = projects.project_id(payload().get('id'))
+        except ValueError as error:
+            return jsonify(message=str(error)), 400
+        project = projects.get_project(store(), g.account_user['id'], identifier)
+        return jsonify(project) if project else (jsonify(message='未找到该课题。'), 404)
+
+    @api.post('/project/save')
+    @required
+    def project_save():
+        try:
+            return jsonify(projects.save_project(store(), g.account_user['id'], payload()))
+        except ValueError as error:
+            return jsonify(message=str(error)), 400
+        except projects.ProjectConflict:
+            return jsonify(message='另一处已更新课题。可保留当前修改为副本，或重新打开最新版本。', code='project_conflict'), 409
 
     @api.get('/library')
     @required

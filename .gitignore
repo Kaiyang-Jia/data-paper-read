@@ -11,6 +11,7 @@ backups/
 !site/public/data/requirements-framework.json
 !miniprogram/**/*.json
 !research/project_updates.json
+!research/dataset_profiles.json
 *.log
 *.db
 .env

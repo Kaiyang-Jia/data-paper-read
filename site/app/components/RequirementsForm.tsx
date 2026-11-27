@@ -1,11 +1,11 @@
 import { Draft, Field, framework } from '../lib/requirements';
 
-export function RequirementsForm({draft, onChange}: {draft: Draft; onChange: (draft: Draft) => void}) {
+export function RequirementsForm({draft, onChange, idPrefix = 'condition'}: {draft: Draft; idPrefix?: string; onChange: (draft: Draft) => void}) {
   function fieldRow(field: Field) {
     const entry = draft.values[field.id] || {text: '', priority: 'required' as const};
     return <div className="condition-row" key={field.id}>
-      <label htmlFor={`condition-${field.id}`}>{field.label}{field.unit ? `（${field.unit}）` : ''}</label>
-      <input id={`condition-${field.id}`} value={entry.text} maxLength={120} placeholder={field.placeholder}
+      <label htmlFor={`${idPrefix}-${field.id}`}>{field.label}{field.unit ? `（${field.unit}）` : ''}</label>
+      <input id={`${idPrefix}-${field.id}`} value={entry.text} maxLength={120} placeholder={field.placeholder}
         onChange={e => onChange({...draft, values: {...draft.values, [field.id]: {...entry, text: e.target.value}}})} />
       <select aria-label={`${field.label}优先级`} value={entry.priority}
         onChange={e => onChange({...draft, values: {...draft.values, [field.id]: {...entry, priority: e.target.value as 'required' | 'preferred'}}})}>

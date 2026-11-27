@@ -1,27 +1,56 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   Article,
   Catalog,
   ResearchResult,
   exportBrief,
+  formatBibtex,
+  formatGbt7714,
   keyOf,
   localResearch,
   matchScore,
   normalizeCatalog,
   presentArticle,
+  repositoryUrlOf,
   sourceUrl,
 } from "./lib/catalog";
 import { useAccountLibrary } from "./lib/use-account-library";
 import { AccountPanel } from "./components/AccountPanel";
 import { Icon } from "./components/Icon";
+import { ProjectWorkspace } from './components/ProjectWorkspace';
+import { startProject, type Project } from './lib/projects';
+import { DatasetComparison } from './components/DatasetComparison';
 import { RequirementsForm } from './components/RequirementsForm';
 import { AttributeAssessment, DatasetAttributes } from './components/AttributeAssessment';
-import { buildRequirements, emptyDraft, offlineAssessment, framework } from './lib/requirements';
+import { buildRequirements, emptyDraft, offlineAssessment, framework, requirementsDraft } from './lib/requirements';
 import type { Requirements } from './lib/requirements';
 import { PaperCard } from "./components/PaperCard";
 const PAGE_SIZE = 12;
-type View = "discover" | "research" | "library" | "history" | "about";
+type View = "home" | "discover" | "research" | "library" | "history" | "projects" | "about";
+const VALID_VIEWS = new Set<View>(["home", "discover", "research", "library", "history", "projects", "about"]);
+function parseUrlState() {
+  if (typeof window === "undefined") return null;
+  const p = new URLSearchParams(window.location.search);
+  const rawView = p.get("view") as View | null;
+  const view: View = rawView && VALID_VIEWS.has(rawView) ? rawView : "home";
+  const pageNum = Math.max(1, Number.parseInt(p.get("page") || "1", 10) || 1);
+  const daysRaw = p.get("days") || "";
+  const days: "" | "7" | "30" = daysRaw === "7" || daysRaw === "30" ? daysRaw : "";
+  const sortRaw = p.get("sort") || "newest";
+  const sort = sortRaw === "oldest" || sortRaw === "relevance" ? sortRaw : "newest";
+  return {
+    view,
+    q: p.get("q") || "",
+    subject: p.get("subject") || "",
+    journal: p.get("journal") || "",
+    year: p.get("year") || "",
+    days,
+    sort,
+    page: pageNum,
+    paper: p.get("paper") || "",
+  };
+}
 const examples = [
   "糖尿病患者的长期随访与临床测量数据",
   "小鼠单细胞基因表达与细胞类型数据",
@@ -31,42 +60,198 @@ export default function Home() {
   const [data, setData] = useState<Catalog | null>(null),
     [loadError, setLoadError] = useState(""),
     [retry, setRetry] = useState(0);
-  const [view, setView] = useState<View>("discover"),
+  const [view, setView] = useState<View>("home"),
     [query, setQuery] = useState(""),
     [subject, setSubject] = useState(""),
     [journal, setJournal] = useState(""),
     [sort, setSort] = useState("newest"),
     [year, setYear] = useState(""),
+    [days, setDays] = useState<"" | "7" | "30">(""),
     [density, setDensity] = useState<"comfortable" | "compact">("comfortable"),
     [page, setPage] = useState(1);
+  const [profilesOnly, setProfilesOnly] = useState(false);
+  const [questionMode, setQuestionMode] = useState(false);
+  const [homeQuery, setHomeQuery] = useState("");
+  const [recentFeed, setRecentFeed] = useState<Article[]>([]);
+  const [recentSummary, setRecentSummary] = useState<Catalog["summary"] | null>(null);
+  const [recentQueries, setRecentQueries] = useState<string[]>([]);
   const [need, setNeed] = useState(""),
     [result, setResult] = useState<ResearchResult | null>(null),
     [submittedNeed, setSubmittedNeed] = useState(""),
     [busy, setBusy] = useState(false);
   const [compare, setCompare] = useState<string[]>([]);
   const [requirementDraft, setRequirementDraft] = useState(emptyDraft);
+  const [comparisonRequirements, setComparisonRequirements] = useState<Requirements>();
   const [submittedRequirements, setSubmittedRequirements] = useState<Requirements>();
   const [selected, setSelected] = useState<Article | null>(null),
     [comparing, setComparing] = useState(false),
     [notice, setNotice] = useState("");
   const [known, setKnown] = useState<Article[]>([]);
+  const urlReady = useRef(false);
+  const skipUrlSync = useRef(false);
+  const pendingPaperKey = useRef("");
+  const pendingAutoResearch = useRef<string | null>(null);
   const articles = useMemo(() => data?.articles || [], [data]);
   const account = useAccountLibrary(known, setNotice);
   const { saved, notes } = account;
+  const owner = account.user ? String(account.user.id) : account.phase === 'guest' ? 'guest' : '';
+  const [projectSeed, setProjectSeed] = useState<{owner: string; project: Project; token: string}>();
+  const [continuation, setContinuation] = useState<{owner: string; project: Project}>();
+  const currentProject = continuation?.owner === owner ? continuation?.project : undefined;
+  const projectLabel = currentProject ? '更新课题「' + currentProject.name + '」' : '保存为课题';
+  const [projectDirty, setProjectDirty] = useState(false);
+  const searchVersion = useRef(0);
+  const [lastOwner, setLastOwner] = useState(owner);
+  const [projectVisit, setProjectVisit] = useState(0);
+  useEffect(() => { searchVersion.current++; }, [owner]);
+  if (lastOwner !== owner) {
+    setLastOwner(owner);
+    if (lastOwner) {
+      setContinuation(undefined); setProjectSeed(undefined); setCompare([]); setComparing(false); setSelected(null);
+      setNeed(''); setSubmittedNeed(''); setResult(null); setBusy(false); setKnown([]);
+      setRequirementDraft(emptyDraft()); setSubmittedRequirements(undefined); setComparisonRequirements(undefined);
+    }
+  }
+  const userMenu = useRef<HTMLDivElement>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountTab, setAccountTab] = useState<"profile" | "import">("profile");
   const dialog = useRef<HTMLDialogElement>(null),
     trigger = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (view === "library") return;
+    function applyUrlState(next: ReturnType<typeof parseUrlState>, closeOnEmptyPaper = false) {
+      if (!next) return;
+      skipUrlSync.current = true;
+      setView(next.view);
+      setQuery(next.q);
+      setSubject(next.subject);
+      setJournal(next.journal);
+      setYear(next.year);
+      setDays(next.days);
+      setSort(next.sort);
+      setPage(next.page);
+      if (closeOnEmptyPaper) setComparing(false);
+      if (next.paper) {
+        pendingPaperKey.current = next.paper;
+      } else if (closeOnEmptyPaper) {
+        pendingPaperKey.current = "";
+        setSelected(null);
+      }
+    }
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      applyUrlState(parseUrlState());
+      try {
+        const stored = JSON.parse(localStorage.getItem("datapaper:recent-research") || "[]");
+        if (Array.isArray(stored)) setRecentQueries(stored.filter((x): x is string => typeof x === "string").slice(0, 5));
+      } catch {
+        // Ignore storage errors
+      }
+      urlReady.current = true;
+    });
+    function onPopState() {
+      applyUrlState(parseUrlState(), true);
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      active = false;
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, []);
+  useEffect(() => {
+    if (!urlReady.current) return;
+    if (skipUrlSync.current) {
+      skipUrlSync.current = false;
+      return;
+    }
+    const p = new URLSearchParams();
+    if (view !== "home") p.set("view", view);
+    if (view === "discover" || view === "library") {
+      if (query) p.set("q", query);
+      if (subject) p.set("subject", subject);
+      if (journal) p.set("journal", journal);
+      if (year) p.set("year", year);
+      if (days && view === "discover") p.set("days", days);
+      if (sort !== "newest") p.set("sort", sort);
+      if (page > 1) p.set("page", String(page));
+    }
+    if (selected) p.set("paper", keyOf(selected));
+    const search = p.toString();
+    const nextUrl = `${window.location.pathname}${search ? `?${search}` : ""}`;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.pushState(null, "", nextUrl);
+    }
+  }, [view, query, subject, journal, year, days, sort, page, selected]);
+  useEffect(() => {
+    if (!pendingPaperKey.current) return;
+    const targetKey = pendingPaperKey.current;
+    const found = known.find((a) => keyOf(a) === targetKey);
+    if (found) {
+      pendingPaperKey.current = "";
+      setSelected(found);
+      return;
+    }
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const res = await fetch("/api/catalog/lookup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keys: [targetKey] }),
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const payload = (await res.json()) as { articles: Article[] };
+        const matched = payload.articles?.map(presentArticle)[0];
+        if (matched && !controller.signal.aborted) {
+          pendingPaperKey.current = "";
+          setKnown((old) => [...new Map([...old, matched].map((a) => [keyOf(a), a])).values()]);
+          setSelected(matched);
+        }
+      } catch {
+        // Ignore lookup error on URL restore
+      }
+    })();
+    return () => controller.abort();
+  }, [known, view]);
+  useEffect(() => {
+    if (view !== "home") return;
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const response = await fetch("/api/catalog/page?page=1&size=6&sort=newest", {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const payload = normalizeCatalog(await response.json());
+        if (controller.signal.aborted) return;
+        setRecentFeed(payload.articles);
+        setRecentSummary(payload.summary);
+        setData((prev) => prev || payload);
+        setKnown((old) => [...new Map([...old, ...payload.articles].map((a) => [keyOf(a), a])).values()]);
+      } catch {
+        // Silent fallback on landing page
+      }
+    })();
+    return () => controller.abort();
+  }, [view]);
+  useEffect(() => {
+    if (view === "home" || view === "library" || view === "projects") return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         const params = new URLSearchParams({page: String(page), size: String(PAGE_SIZE), q: query, subject, journal, year, sort});
+        if (view === "discover" && days) params.set("days", days);
+        if (view === 'discover' && profilesOnly) params.set('withProfile', '1');
         const response = await fetch(`/api/catalog/page?${params}`, {signal: controller.signal, cache: "no-store"});
         if (!response.ok) throw new Error();
         const payload = normalizeCatalog(await response.json());
         if (controller.signal.aborted) return;
+        if (view === 'discover' && profilesOnly && !payload.capabilities?.datasetProfiles) {
+          setLoadError('当前目录服务尚未支持数据档案筛选，请更新后端后重试。');
+          return;
+        }
         setData(payload);
         setKnown(old => [...new Map([...old, ...payload.articles].map(a => [keyOf(a), a])).values()]);
         setLoadError("");
@@ -75,7 +260,7 @@ export default function Home() {
       }
     }, query ? 300 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [retry, page, query, subject, journal, year, sort, view]);
+  }, [retry, page, query, subject, journal, year, days, sort, view, profilesOnly]);
   const savedKey = JSON.stringify(saved);
   useEffect(() => {
     const keys = JSON.parse(savedKey) as string[];
@@ -112,12 +297,13 @@ export default function Home() {
       const editing = target.matches('input, textarea, select, [contenteditable="true"]');
       if (dialog.current?.open || !((event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey)) || (event.key === '/' && !editing))) return;
       event.preventDefault();
-      setView('discover');
+      if (view === 'projects' && projectDirty && !window.confirm('放弃尚未保存的课题修改？')) return;
+      setView('home');
       requestAnimationFrame(() => document.getElementById('catalog-search')?.focus());
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, []);
+  }, [view, projectDirty]);
   const subjects = data?.summary.subjects || [];
   const journals = data?.summary.journals || [];
   const years = data?.summary.years || [];
@@ -127,7 +313,7 @@ export default function Home() {
     const all = new Map([...account.favorites, ...known].map(a => [keyOf(a), a]));
     return saved.map(key => all.get(key)).filter((a): a is Article => !!a);
   }, [known, saved, account.favorites]);
-  const comparison = known.filter(a => compare.includes(keyOf(a)));
+  const comparison = compare.map(key => known.find(a => keyOf(a) === key)).filter((a): a is Article => !!a);
   const filtered = useMemo(() => library.filter(a =>
       (!year || a.publishDate?.startsWith(year)) && (!subject || a.Subject === subject) &&
       (!journal || a.journal === journal) && (!query.trim() || matchScore(a, query) > 0))
@@ -139,12 +325,57 @@ export default function Home() {
   const currentPage = view === "library" ? Math.min(page, pages) : data?.pagination?.page || 1;
   const visible = view === "library" ? filtered.slice((currentPage-1)*PAGE_SIZE, currentPage*PAGE_SIZE) : articles;
   function navigate(next: View) {
+    if (view === 'projects' && projectDirty && !window.confirm('放弃尚未保存的课题修改？')) return;
+    if (next === 'projects') {setProjectSeed(undefined); setContinuation(undefined); setProjectVisit(n => n + 1);}
     setView(next);
+    setProfilesOnly(false);
+    setHomeQuery("");
     setPage(1);
     setQuery("");
     setSubject("");
     setJournal("");
     setYear("");
+    setDays("");
+  }
+  async function copyText(text: string, successMessage: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice(successMessage);
+    } catch {
+      setNotice("复制失败，请检查浏览器剪贴板权限");
+    }
+  }
+  async function copyShareLink(a: Article) {
+    const p = new URLSearchParams();
+    p.set("view", "discover");
+    p.set("paper", keyOf(a));
+    const shareUrl = `${window.location.origin}${window.location.pathname}?${p.toString()}`;
+    await copyText(shareUrl, "已复制论文分享链接");
+  }
+  function saveRecentQuery(text: string) {
+    setRecentQueries((prev) => {
+      const next = [text, ...prev.filter((item) => item !== text)].slice(0, 5);
+      try { localStorage.setItem("datapaper:recent-research", JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }
+  function prepareProject(items: Article[], req: Requirements, question: string, copy = false) {
+    if (!owner) {setNotice('请先连接账户或进入游客模式。'); return;}
+    if (view === 'projects' && projectDirty && !window.confirm('替换尚未保存的课题修改？')) return;
+    const project = startProject(question, req, items, copy ? undefined : currentProject);
+    if (project.candidates.length > 200) {setNotice('同一课题最多保存 200 个候选。'); return;}
+    setComparing(false); setSelected(null); setContinuation(undefined); setProjectSeed({owner, project, token: crypto.randomUUID()}); setView('projects');
+  }
+  function continueProject(project: Project) {
+    searchVersion.current++;
+    setBusy(false); setResult(null); setNeed(project.question); setSubmittedNeed(project.question);
+    setRequirementDraft(requirementsDraft(project.requirements)); setSubmittedRequirements(project.requirements);
+    setCompare([]); setComparisonRequirements(undefined); setContinuation({owner,project}); navigate('research');
+  }
+  function compareProject(project: Project, items: Article[]) {
+    setContinuation({owner,project}); setComparisonRequirements(project.requirements);
+    setKnown(old => [...new Map([...items,...old].map(a => [keyOf(a), a])).values()]);
+    setCompare(items.map(keyOf)); setComparing(true);
   }
   function toggleSaved(a: Article) {
     setKnown(old => [...new Map([...old, a].map(item => [keyOf(item), item])).values()]);
@@ -165,41 +396,43 @@ export default function Home() {
       s.includes(key) ? s.filter((k) => k !== key) : [...s, key],
     );
   }
-  function download(items: Article[]) {
+  function download(items: Article[], requirements = submittedRequirements, comparisonExport = false) {
     if (!items.length) {
       setNotice("请先将候选论文加入研究清单。");
       return;
     }
     const labels = Object.fromEntries([...framework.common, ...framework.domains.flatMap(d => d.fields)].map(f => [f.id, f.label]));
-    const blob = new Blob([exportBrief(items, submittedNeed || need, notes, submittedRequirements, labels)], {
+    const blob = new Blob([exportBrief(items, comparisonExport && view === "projects" ? currentProject?.question || "" : submittedNeed || need, notes, requirements, labels, comparisonExport)], {
       type: "text/markdown;charset=utf-8",
     });
     const url = URL.createObjectURL(blob),
       a = document.createElement("a");
     a.href = url;
-    a.download = "DataPaper-研究数据清单.md";
+    a.download = comparisonExport ? "DataPaper-数据集比较.md" : "DataPaper-研究数据清单.md";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  async function research(event: React.FormEvent) {
-    event.preventDefault();
+  async function executeResearch(rawText: string, draft = requirementDraft) {
     if (!data || busy) return;
-    const text = need.trim();
+    const text = rawText.trim();
     if (text.length < 4) {
       setNotice("请用至少 4 个字描述你的研究需求。");
       return;
     }
     let requirements: Requirements;
-    try { requirements = buildRequirements(requirementDraft); }
+    try { requirements = buildRequirements(draft); }
     catch (error) { setNotice(error instanceof Error ? error.message : '请检查需求条件'); return; }
     function fallback() {
       const response = localResearch(known, text);
       return {...response, requirements, recommendations: response.recommendations.map(a => ({...a, requirementsAssessment: offlineAssessment(requirements)}))};
     }
+    const version = ++searchVersion.current;
+    saveRecentQuery(text);
     setBusy(true);
     setResult(null);
     setSubmittedNeed(text);
     setSubmittedRequirements(requirements);
+    setComparisonRequirements(undefined);
     try {
       if (!data.capabilities?.assistant) {
         setResult(fallback());
@@ -211,20 +444,32 @@ export default function Home() {
         body: JSON.stringify({ message: text, requirements }),
         signal: AbortSignal.timeout(48000),
       });
+      if (version !== searchVersion.current) return;
       if (!response.ok) {
         if (response.status === 400) { const error = await response.json() as {message?: string}; setNotice(typeof error.message === 'string' ? error.message : '需求条件格式不正确'); return; }
         throw new Error();
       }
       const answer = (await response.json()) as ResearchResult;
       if (!Array.isArray(answer.recommendations)) throw new Error();
-      setResult({...answer, recommendations: answer.recommendations.map(presentArticle)});
+      if (version === searchVersion.current) setResult({...answer, recommendations: answer.recommendations.map(presentArticle)});
     } catch {
-      setResult(fallback());
+      if (version === searchVersion.current) setResult(fallback());
 
     } finally {
-      setBusy(false);
+      if (version === searchVersion.current) setBusy(false);
     }
   }
+  function research(event: React.FormEvent) {
+    event.preventDefault();
+    void executeResearch(need);
+  }
+  useEffect(() => {
+    if (view !== "research" || !data || !pendingAutoResearch.current) return;
+    const text = pendingAutoResearch.current;
+    pendingAutoResearch.current = null;
+    void executeResearch(text, emptyDraft());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, data]);
   function card(a: Article, index: number) {
     return (
       <PaperCard
@@ -241,36 +486,59 @@ export default function Home() {
     );
   }
 
+  const catalogSearch = (
+    <label className="search-field">
+      <Icon name="search" />
+      <input
+        id="catalog-search"
+        aria-label="搜索数据论文"
+        placeholder="搜索研究主题、变量或数据名称"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setPage(1);
+        }}
+      />
+      {query && (
+        <button
+          aria-label="清空搜索"
+          onClick={() => {
+            setQuery("");
+            setPage(1);
+          }}
+        >
+          ×
+        </button>
+      )}
+    </label>
+  );
   return (
-    <div className="app-shell">
+    <div className={view === "home" ? "app-shell landing" : "app-shell"}>
       <a className="skip-link" href="#main-content">跳到内容</a>
       <aside className="sidebar">
         <button
           className="brand"
-          onClick={() => navigate("discover")}
+          onClick={() => navigate("home")}
           aria-label="DataPaper 首页"
         >
-          <span className="brand-icon">
-            <Icon name="book" />
-          </span>
-          <span>
-            DataPaper<small>科研文献数据库</small>
-          </span>
+          <span className="paper-mark" aria-hidden="true" />
+          <span>DataPaper</span>
         </button>
-        <span className="nav-label">WORKSPACE</span>
+        
         <nav aria-label="工作台导航">
           {(
             [
               ["discover", "search", "文献检索"],
               ["research", "sliders", "研究检索"],
               ["library", "folder", "我的文献库"],
+              ["projects", "book", "我的课题"],
               ["history", "clock", "最近阅读"],
               ["about", "info", "数据库概览"],
             ] as const
           ).map(([id, icon, label]) => (
             <button
               key={id}
-              className={view === id ? "active" : ""}
+              className={(view === id || (id === "discover" && view === "home")) ? "active" : ""}
               aria-current={view === id ? "page" : undefined}
               onClick={() => navigate(id)}
             >
@@ -286,11 +554,7 @@ export default function Home() {
           <span className="nav-label">收藏速览</span>
           {library.slice(0, 3).map(a => <button key={keyOf(a)} onClick={() => openArticle(a)} title={a.titleCn || a.title}><Icon name="bookmark" /><span>{a.titleCn || a.title}</span></button>)}
         </div>}
-        <div className="sidebar-foot">
-          DataPaper · Research workspace
-          <br />
-          <span>Research Intelligence</span>
-        </div>
+        
       </aside>
       <div className="main-shell">
         <header className="topbar">
@@ -298,18 +562,45 @@ export default function Home() {
             工作台 <span className="slash">/</span>{" "}
             {
               {
+                home: "首页",
                 discover: "文献检索",
                 research: "研究检索",
                 library: "我的文献库",
                 history: "最近阅读",
+                projects: "我的课题",
                 about: "数据库概览",
               }[view]
             }
           </span>
-          <div className="topbar-actions"><button className="search-shortcut" onClick={() => {navigate('discover'); requestAnimationFrame(() => document.getElementById('catalog-search')?.focus());}}><Icon name="search" /><span>搜索文献</span><kbd>Ctrl K</kbd></button><button className="account-trigger" onClick={() => setAccountOpen(true)}><Icon name="user" /><span>{account.user?.displayName || "登录 / 注册"}</span></button></div>
+          <nav className="header-links" aria-label="网站与账户">
+            <button aria-current={view === "discover" && days === "7" ? "page" : undefined}
+              onClick={() => { navigate("discover"); setDays("7"); }}>每日上新</button>
+            <button aria-current={view === "about" ? "page" : undefined}
+              onClick={() => navigate("about")}>关于</button>
+            {!account.user && <button className="header-login" onClick={() => setAccountOpen(true)}>登录</button>}
+            <div className="user-control">
+              <button className="avatar-toggle" popoverTarget="user-navigation" aria-label="用户菜单">
+                <span className="avatar-face">{account.user
+                  ? Array.from(account.user.displayName || "我")[0] : <Icon name="user" />}</span>
+                <span className="avatar-caret" aria-hidden="true" />
+              </button>
+              <div id="user-navigation" className="user-navigation" popover="auto" ref={userMenu}>
+                <p>{account.user?.displayName || "访客"}</p>
+                <button onClick={() => { userMenu.current?.hidePopover(); navigate("library"); }}>
+                  <Icon name="folder" />我的文献库
+                </button>
+                {account.user && <button onClick={() => { userMenu.current?.hidePopover(); navigate("history"); }}>
+                  <Icon name="clock" />最近阅读
+                </button>}
+                <button onClick={() => { userMenu.current?.hidePopover(); setAccountOpen(true); }}>
+                  <Icon name="user" />{account.user ? "账户设置" : "登录或注册"}
+                </button>
+              </div>
+            </div>
+          </nav>
         </header>
         <main id="main-content">
-          <div className="account-status" aria-live="polite">
+          {(account.phase !== "guest" || view === "library") && <div className="account-status" aria-live="polite">
             <span>{account.phase === "loading" ? "正在连接账户…" : account.phase === "guest" ? "游客文献库 · 仅保存在此浏览器" : account.phase === "expired" ? "登录已失效，请重新登录后继续同步" : account.phase === "unavailable" ? "账户连接暂不可用" : account.syncing ? "正在同步修改…" : account.hasPending ? "有尚未同步的修改" : "个人文献库 · 已连接账户"}</span>
             {account.error && <span className="sync-error">{account.error}</span>}
             {(account.error || account.phase === "expired") && <button onClick={account.retry}>重新连接</button>}
@@ -317,18 +608,54 @@ export default function Home() {
             {account.phase === "unavailable" && !account.user && <button onClick={account.useGuest}>使用游客模式</button>}
             {(account.phase === "guest" || account.phase === "expired") && <button onClick={() => setAccountOpen(true)}>登录账号</button>}
             {account.user && !!account.entries.length && <button onClick={() => {setAccountTab("import"); setAccountOpen(true);}}>导入本地文献（{account.entries.length}）</button>}
-          </div>
+          </div>}
           {view === "history" && <section className="history-section"><div className="page-intro"><h1>最近阅读</h1><p>按最近打开顺序，保留最近 100 篇。</p></div>{!account.user ? <div className="empty"><p>登录后可保存和查看阅读记录。</p><button className="primary" onClick={() => setAccountOpen(true)}>登录账号</button></div> : !account.history.length ? <div className="empty"><p>打开一篇文献详情，即可在这里继续阅读。</p></div> : <div className="catalog-section">{account.history.map((a, i) => card(articles.find(item => keyOf(item) === keyOf(a)) || a, i))}</div>}</section>}
-          {view === "discover" && (
-            <section className="hero">
-              <div><div className="eyebrow">THE RESEARCH INDEX</div><h1>发现研究数据<span className="title-dot">.</span></h1><p>连接研究问题与数据，建立你的文献收藏。</p></div>
-              {data && <div className="catalog-meta"><div><strong>{(data.summary.totalCount || 0).toLocaleString()}</strong><span>数据论文</span></div><div><strong>{journals.length.toString().padStart(2, "0")}</strong><span>来源期刊</span></div></div>}
+          {(view === "home" || view === "discover") && (
+            <section className="discovery-hero" aria-labelledby="discovery-title">
+              <div className="discovery-copy">
+                <h1 id="discovery-title"><span className="paper-mark" aria-hidden="true" />发现研究数据</h1>
+                {view === "home" ? (
+                  <>
+                    <form className="search-composer" role="search" onSubmit={event => {
+                      event.preventDefault();
+                      const trimmed = homeQuery.trim();
+                      if (questionMode) {
+                        setNeed(trimmed);
+                        if (trimmed.length >= 4) pendingAutoResearch.current = trimmed;
+                        navigate("research");
+                      } else {
+                        navigate("discover");
+                        setQuery(trimmed);
+                      }
+                    }}>
+                      <input id="catalog-search" type="search" aria-label={questionMode ? "描述研究问题" : "搜索数据论文"}
+                        placeholder={questionMode ? "描述你的研究问题或数据需求…" : "搜索研究主题、变量或数据名称…"}
+                        value={homeQuery} onChange={event => setHomeQuery(event.target.value)} />
+                      <div className="composer-tools">
+                        <div className="search-modes" role="group" aria-label="检索方式">
+                          <button type="button" aria-pressed={!questionMode} onClick={() => setQuestionMode(false)}><Icon name="search" />关键词</button>
+                          <button type="button" aria-pressed={questionMode} onClick={() => setQuestionMode(true)}><Icon name="sliders" />研究问题</button>
+                        </div>
+                        <button className="submit-search" aria-label={questionMode ? "继续设置研究条件" : "搜索"} title={questionMode ? "继续设置研究条件" : "搜索"}><Icon name="arrow" /></button>
+                      </div>
+                    </form>
+                    <div className="topic-shortcuts">
+                      {["城市气候", "遥感", "生物多样性"].map(topic =>
+                        <button key={topic} onClick={() => { navigate("discover"); setQuery(topic); }}><Icon name="search" />{topic}</button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="discovery-search">{catalogSearch}</div>
+                )}
+              </div>
             </section>
           )}
           {view === "research" && (
             <section className="page-intro">
               <div className="eyebrow">RESEARCH DISCOVERY</div>
               <h1>研究检索</h1>
+              {currentProject && <p>正在继续课题「{currentProject.name}」 <button onClick={() => setContinuation(undefined)}>结束课题关联</button></p>}
               <p>
                 按研究问题、数据对象和学科条件查找文献。
               </p>
@@ -350,7 +677,88 @@ export default function Home() {
               </button>
             </section>
           )}
-          {loadError ? (
+          {view === 'projects' ? <ProjectWorkspace key={owner + ':' + projectVisit + ':' + (projectSeed?.token || '')} account={account}
+            seed={projectSeed?.owner === owner ? projectSeed?.project : undefined} onDirty={setProjectDirty}
+            onLogin={() => setAccountOpen(true)} onCompare={compareProject} onResearch={continueProject}
+            onStart={() => {setContinuation(undefined); setNeed(''); setResult(null); setRequirementDraft(emptyDraft()); navigate('research');}} />
+          : view === "home" ? (
+            <>
+            <section className="product-intro" aria-labelledby="intro-heading">
+              <div className="intro-heading">
+                <div>
+                  <h2 id="intro-heading">用 DataPaper 找到合适的数据</h2>
+                  <p className="intro-sub">每日同步两大顶级数据期刊，提供中文速览卡片与研究问题语义匹配。</p>
+                </div>
+                <button onClick={() => navigate("discover")}>
+                  浏览全部{recentSummary?.totalCount ? ` ${recentSummary.totalCount.toLocaleString()} 篇` : ""}论文 <Icon name="arrow" />
+                </button>
+              </div>
+              <div className="intro-grid">
+                <article className="intro-example">
+                  <h3>从一个研究问题开始</h3>
+                  <p>把研究对象、变量和范围写下来，按你的条件寻找候选数据。</p>
+                  <button onClick={() => {
+                    const sample = "我想研究城市扩张与地表温度的关系，有哪些覆盖中国城市的遥感数据？";
+                    setNeed(sample);
+                    pendingAutoResearch.current = sample;
+                    navigate("research");
+                  }}>
+                    <span>我想研究城市扩张与地表温度的关系，有哪些覆盖中国城市的遥感数据？</span>
+                    <Icon name="arrow" />
+                  </button>
+                </article>
+                <div className="intro-features">
+                  <article><Icon name="book" /><div><h3>每日更新两大来源期刊</h3>
+                    <p>持续追踪 Scientific Data 与 Earth System Science Data，通过中文介绍快速速览，再沿 DOI 回到原文核对。</p></div></article>
+                  <article><Icon name="folder" /><div><h3>比较候选，留下笔记</h3>
+                    <p>并排比较数据集属性，把合适的文献和选择理由存进文献库或课题清单，随时导出。</p></div></article>
+                </div>
+              </div>
+            </section>
+            {!!recentFeed.length && (
+              <section className="recent-updates" aria-labelledby="recent-updates-heading">
+                <div className="recent-header">
+                  <div>
+                    <h2 id="recent-updates-heading">
+                      近期上新
+                      {recentSummary?.latestPublishDate && (
+                        <span className="recent-meta">
+                          最新收录 {recentSummary.latestPublishDate}
+                          {recentSummary.latestBatchCount ? ` · 当日 ${recentSummary.latestBatchCount} 篇` : ""}
+                        </span>
+                      )}
+                    </h2>
+                  </div>
+                  <div className="recent-actions">
+                    <button onClick={() => { navigate("discover"); setDays("7"); }}>
+                      近 7 天{recentSummary?.recent7Count ? `（${recentSummary.recent7Count}）` : ""}
+                    </button>
+                    <button onClick={() => navigate("discover")}>
+                      全部论文 <Icon name="arrow" />
+                    </button>
+                  </div>
+                </div>
+                <div className="recent-grid">
+                  {recentFeed.map((a) => (
+                    <article className="recent-card" key={keyOf(a)}>
+                      <div className="recent-card-top">
+                        {a.journal && <span className="journal">{a.journal}</span>}
+                        {a.publishDate && <time>{a.publishDate}</time>}
+                      </div>
+                      <button className="recent-card-title" onClick={() => openArticle(a)}>
+                        {a.titleCn || a.title}
+                      </button>
+                      {(a.interpretationCn || a.abstract) && (
+                        <p className="recent-card-desc">{a.interpretationCn || a.abstract}</p>
+                      )}
+                      {a.Subject && <span className="recent-card-tag">{a.Subject}</span>}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
+            </>
+          ) : loadError ? (
             <div className="empty" role="alert">
               <h2>暂时无法读取论文库</h2>
               <p>{loadError}</p>
@@ -363,6 +771,7 @@ export default function Home() {
               >
                 重新加载
               </button>
+              {profilesOnly && <button className="secondary" onClick={() => setProfilesOnly(false)}>返回全部论文</button>}
             </div>
           ) : !data ? (
             <div className="loading" role="status">
@@ -402,30 +811,35 @@ export default function Home() {
                     </label></div>
                   </div>
                   <div className="filters">
-                    <label className="search-field">
-                      <Icon name="search" />
-                      <input
-                        id="catalog-search"
-                        aria-label="搜索数据论文"
-                        placeholder="搜索研究主题、变量或数据名称，中英文均可"
-                        value={query}
-                        onChange={(e) => {
-                          setQuery(e.target.value);
-                          setPage(1);
-                        }}
-                      />
-                      {query && (
-                        <button
-                          aria-label="清空搜索"
-                          onClick={() => {
-                            setQuery("");
-                            setPage(1);
-                          }}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </label>
+                    {view === "library" && catalogSearch}
+                    {view === "discover" && (
+                      <div className="discover-filter-row">
+                        <div className="time-filters" role="group" aria-label="按时间范围筛选">
+                          {(
+                            [
+                              ["", "全部时间"],
+                              ["7", `近 7 天${data.summary.recent7Count ? ` (${data.summary.recent7Count})` : ""}`],
+                              ["30", `近 30 天${data.summary.recent30Count ? ` (${data.summary.recent30Count})` : ""}`],
+                            ] as const
+                          ).map(([value, label]) => (
+                            <button
+                              key={value || "all"}
+                              type="button"
+                              aria-pressed={days === value}
+                              onClick={() => {
+                                setDays(value);
+                                if (value) setYear("");
+                                setPage(1);
+                              }}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <label><input type="checkbox" checked={profilesOnly}
+                          onChange={e => {setProfilesOnly(e.target.checked); setPage(1);}} /> 只看有数据档案的论文</label>
+                      </div>
+                    )}
                     <div className="filter-selects"><Icon name="sliders" /><select
                       aria-label="学科筛选"
                       value={subject}
@@ -468,13 +882,15 @@ export default function Home() {
                         {q}
                       </button>
                     ))}
-                    {(query || subject || journal || year) && (
+                    {(query || subject || journal || year || days || profilesOnly) && (
                       <button
                         onClick={() => {
                           setQuery("");
                           setSubject("");
                           setJournal("");
                           setYear("");
+                          setDays("");
+                          setProfilesOnly(false);
                           setPage(1);
                         }}
                       >
@@ -482,9 +898,25 @@ export default function Home() {
                       </button>
                     )}
                   </div>
-                  <div className="results-caption" aria-live="polite"><span>{query ? `“${query}” · ` : ""}{total.toLocaleString()} 篇文献{subject ? ` · ${subject}` : ""}{year ? ` · ${year}` : ""}</span><span>{density === "compact" ? "紧凑视图" : "摘要视图"}</span></div>
+                  <div className="results-caption" aria-live="polite"><span>{query ? `“${query}” · ` : ""}{total.toLocaleString()} 篇文献{days ? ` · 近 ${days} 天` : ""}{subject ? ` · ${subject}` : ""}{year ? ` · ${year}` : ""}</span><span>{density === "compact" ? "紧凑视图" : "摘要视图"}</span></div>
                   {visible.length ? (
-                    <div className="paper-grid">{visible.map(card)}</div>
+                    <div className="paper-grid">
+                      {visible.map((a, i) => {
+                        const dateKey = (a.publishDate || "").slice(0, 10);
+                        const prevDate = i > 0 ? (visible[i - 1].publishDate || "").slice(0, 10) : "";
+                        const showDivider = view === "discover" && sort !== "relevance" && dateKey && dateKey !== prevDate;
+                        return (
+                          <Fragment key={keyOf(a)}>
+                            {showDivider && (
+                              <div className="date-divider">
+                                <time>{dateKey}</time>
+                              </div>
+                            )}
+                            {card(a, i)}
+                          </Fragment>
+                        );
+                      })}
+                    </div>
                   ) : (
                     <div className="empty">
                       <Icon name="folder" />
@@ -596,6 +1028,8 @@ export default function Home() {
                           <p className="submitted-need">
                             研究需求：{submittedNeed}
                           </p>
+                          <button className="primary" onClick={() => prepareProject(result.recommendations, submittedRequirements || buildRequirements(emptyDraft()), submittedNeed)}>{projectLabel}</button>
+                          {currentProject && <button className="secondary" onClick={() => prepareProject(result.recommendations, submittedRequirements || buildRequirements(emptyDraft()), submittedNeed, true)}>另存为新课题</button>}
                           {!result.recommendations.length && <p>尝试调整关键词或筛选条件。</p>}
                         </div>
                         <div className="paper-grid single">
@@ -604,7 +1038,26 @@ export default function Home() {
                       </div>
                     )}
                   </div>
-                  <aside className="research-examples"><div className="rail-heading"><h2>检索示例</h2></div><p>选择示例，再按研究方向调整。</p>{examples.map((example, i) => <button key={example} onClick={() => {setNeed(example); document.getElementById('research-need')?.focus();}}><span>0{i + 1}</span><b>{example}</b><Icon name="arrow" /></button>)}<div className="research-tip"><Icon name="book" /><p>可以同时设置多个学科条件，并区分必须条件与偏好。</p></div></aside>
+                  <aside className="research-examples">
+                    {!!recentQueries.length && (
+                      <div className="research-history">
+                        <div className="rail-heading">
+                          <h2>最近检索</h2>
+                          <button type="button" onClick={() => {
+                            setRecentQueries([]);
+                            try { localStorage.removeItem("datapaper:recent-research"); } catch { /* ignore */ }
+                          }}>清空</button>
+                        </div>
+                        {recentQueries.map((item) => (
+                          <button key={item} type="button" onClick={() => { setNeed(item); document.getElementById("research-need")?.focus(); }}>
+                            <span>{item}</span>
+                            <Icon name="arrow" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="rail-heading"><h2>检索示例</h2></div><p>选择示例，再按研究方向调整。</p>{examples.map((example, i) => <button key={example} onClick={() => {setNeed(example); document.getElementById('research-need')?.focus();}}><span>0{i + 1}</span><b>{example}</b><Icon name="arrow" /></button>)}<div className="research-tip"><Icon name="book" /><p>可以同时设置多个学科条件，并区分必须条件与偏好。</p></div>
+                  </aside>
                 </section>
               )}
               {view === "about" && (
@@ -638,7 +1091,7 @@ export default function Home() {
             disabled={compare.length < 2}
             onClick={() => setComparing(true)}
           >
-            比较论文 <Icon name="arrow" />
+            比较数据集 <Icon name="arrow" />
           </button>
         </div>
       )}
@@ -649,6 +1102,7 @@ export default function Home() {
       )}
       <dialog
         ref={dialog}
+        className={selected && !comparing ? "detail-drawer" : undefined}
         onCancel={() => {
           setSelected(null);
           setComparing(false);
@@ -661,17 +1115,27 @@ export default function Home() {
         }}
         aria-labelledby="dialog-title"
       >
-        <div className="dialog-toolbar"><span>{comparing ? "文献比较" : "文献详情"}</span>
-          <button
-            className="dialog-close"
-            aria-label="关闭详情"
-            onClick={() => {
-              setSelected(null);
-              setComparing(false);
-            }}
-          >
-            ×
-          </button>
+        <div className="dialog-toolbar">
+          <span>{comparing ? "数据集比较" : "文献详情"}</span>
+          <div className="dialog-toolbar-actions">
+            {selected && !comparing && (
+              <>
+                <button type="button" onClick={() => void copyShareLink(selected)}>复制链接</button>
+                <button type="button" onClick={() => void copyText(formatBibtex(selected), "已复制 BibTeX 引用")}>BibTeX</button>
+                <button type="button" onClick={() => void copyText(formatGbt7714(selected), "已复制 GB/T 7714 引用")}>复制引用</button>
+              </>
+            )}
+            <button
+              className="dialog-close"
+              aria-label="关闭详情"
+              onClick={() => {
+                setSelected(null);
+                setComparing(false);
+              }}
+            >
+              ×
+            </button>
+          </div>
         </div>
         <div className="dialog-content">
           {selected && (
@@ -695,13 +1159,23 @@ export default function Home() {
                     前往原文 <Icon name="link" />
                   </a>
                 )}
+                {repositoryUrlOf(selected) && (
+                  <a
+                    className="secondary"
+                    target="_blank"
+                    rel="noreferrer"
+                    href={repositoryUrlOf(selected)}
+                  >
+                    数据仓库 <Icon name="link" />
+                  </a>
+                )}
                 <button
                   className="secondary"
                   onClick={() => toggleSaved(selected)}
                 >
                   {saved.includes(keyOf(selected))
-                    ? "移出研究清单"
-                    : "加入研究清单"}
+                    ? "移出文献库"
+                    : "加入文献库"}
                 </button>
                 <button
                   className="secondary"
@@ -719,7 +1193,7 @@ export default function Home() {
               )}
               {selected.abstract && <><h3>摘要</h3><p className="full-abstract">{selected.abstract}</p></>}
               <DatasetAttributes profile={selected.dataProfile} />
-              <AttributeAssessment assessment={selected.requirementsAssessment} />
+              <AttributeAssessment assessment={selected.requirementsAssessment} fallback={sourceUrl(selected)} />
               <label className="note-label" htmlFor="paper-note">
                 我的研究笔记 <span>{account.user ? account.drafts[keyOf(selected)] ? "尚未同步" : "保存至账号" : "仅保存至此浏览器"}</span>
               </label>
@@ -745,8 +1219,10 @@ export default function Home() {
           )}
           {comparing && (
             <>
-              <div className="eyebrow">COMPARE</div>
-              <h2 id="dialog-title">文献比较</h2>
+              <DatasetComparison articles={comparison} requirements={comparisonRequirements || submittedRequirements}
+                projectLabel={projectLabel} saveProject={(items, req) => prepareProject(items, req, view === 'projects' ? currentProject?.question || '' : submittedNeed || query)}
+                apply={setComparisonRequirements} download={(items, req) => download(items, req, true)} />
+              <details className="compare-papers"><summary>查看论文信息与摘要</summary>
 
               <div className="table-scroll">
                 <table style={{minWidth: 110 + comparison.length * 280}}>
@@ -803,14 +1279,12 @@ export default function Home() {
                   </tbody>
                 </table>
               </div>
-              <button className="primary" onClick={() => download(comparison)}>
-                导出这些候选论文
-              </button>
+              </details>
             </>
           )}
         </div>
       </dialog>
-      <AccountPanel key={`${account.user?.id || "guest"}-${accountTab}`} account={account} open={accountOpen} initialMode={accountTab} close={() => {setAccountOpen(false); setAccountTab("profile");}} />
+      {accountOpen && <AccountPanel key={`${account.user?.id || "guest"}-${accountTab}`} account={account} open={accountOpen} initialMode={accountTab} close={() => {setAccountOpen(false); setAccountTab("profile");}} />}
     </div>
   );
 }

@@ -4,6 +4,8 @@ import { keyOf, type Article } from "./catalog";
 import { useLibrary } from "./use-library";
 import { emptyLibrary, localEntries, mergeConflict, normalizeLibrary, type Draft, type Library, type User } from "./account-model";
 
+import type { Project, ProjectSummary } from "./projects";
+
 type Phase = "loading" | "guest" | "member" | "unavailable" | "expired";
 type Pending = { owner: number; notes: Record<string, Draft>; favorites: Record<string, { article: Article; favorite: boolean }> };
 class AccountError extends Error {
@@ -12,6 +14,7 @@ class AccountError extends Error {
 const AUTH_EVENT = "datapaper-account-change";
 type SessionResponse = { user: User | null; csrfToken: string; message: string };
 type Responses = {
+  projects: { projects: ProjectSummary[] }; "project/open": Project; "project/save": Project;
   session: SessionResponse; login: SessionResponse; register: SessionResponse; logout: SessionResponse;
   password: SessionResponse; profile: { user: User }; library: Library;
   note: { text: string; revision: number }; favorite: { ok: boolean }; read: { ok: boolean };
@@ -278,7 +281,7 @@ export function useAccountLibrary(articles: Article[], notify: (message: string)
   const noteTexts: Record<string, string> = user ? Object.fromEntries(Object.entries(remote.notes).map(([k, n]) => [k, n.text])) : phase === "guest" ? { ...guest.notes } : {};
   for (const [key, value] of Object.entries(activePending.favorites)) { if (value.favorite) saved.add(key); else saved.delete(key); }
   for (const [key, value] of Object.entries(activePending.notes)) noteTexts[key] = value.text;
-  return { user, phase, error, syncing, importing, hasPending, editable, saved: [...saved], notes: noteTexts,
+  return { projectApi: api, user, phase, error, syncing, importing, hasPending, editable, saved: [...saved], notes: noteTexts,
     favorites: user ? remote.favorites : [], history: user ? remote.history : [],
     drafts: activePending.notes, entries, remoteNotes: remote.notes,
     toggleFavorite, editNote, resolveNote, authenticate, logout, profile, changePassword, recordRead, clearHistory, importLocal, exportDrafts,

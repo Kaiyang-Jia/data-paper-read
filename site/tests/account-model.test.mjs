@@ -32,3 +32,22 @@ test('conflict merge keeps both versions and does not repeat identical text', ()
   assert.ok(result.includes('server') && result.includes('local'));
   assert.equal(mergeConflict('', 'local'), 'local');
 });
+
+test('continuing a project keeps screening decisions and adds only new candidates', async () => {
+  const code = (await readFile(new URL('../app/lib/projects.ts', import.meta.url), 'utf8')).replace("'./catalog'", JSON.stringify(catalog));
+  const {startProject} = await import(compile(code));
+  const req = {version:'1.0',domains:[],conditions:[]};
+  const first = startProject('全国覆盖', req, [paper]);
+  first.candidates[0].status = 'excluded';
+  first.candidates[0].reason = '仅覆盖绿洲';
+  first.revision = 3;
+  const next = startProject('全国土地覆盖', req, [{...paper, doi:paper.doi.toLowerCase()}, {title:'New dataset'}], first);
+  assert.equal(next.id, first.id);
+  assert.equal(next.revision, 3);
+  assert.deepEqual(next.candidates.map(c => [c.status, c.reason]), [['excluded','仅覆盖绿洲'],['pending','']]);
+  assert.equal(first.candidates.length, 1);
+  const emptySearch = startProject('无命中的问题', req, []);
+  assert.equal(emptySearch.question, '无命中的问题');
+  assert.equal(emptySearch.candidates.length, 0);
+  assert.notEqual(emptySearch.id, first.id);
+});
