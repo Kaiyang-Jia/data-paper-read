@@ -12,7 +12,7 @@ const js = ts.transpileModule(source, {
     module: ts.ModuleKind.ES2022,
   },
 }).outputText;
-const { normalizeCatalog, sourceUrl, matchScore, localResearch, exportBrief } =
+const { normalizeCatalog, sourceUrl, matchScore, localResearch, exportBrief, reasonText, looksLikeResearchQuestion } =
   await import(
     `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`
   );
@@ -97,4 +97,70 @@ test('comparison export records screened conditions, unknowns, sources and discr
   const text = exportBrief([article], '', {}, {conditions: [format, years]}, {}, true);
   for (const fragment of ['2000、2010、2020', '格式：待核实', '缺少文件证据', 'three snapshots', 'https://example.org/data']) assert.ok(text.includes(fragment));
   assert.ok(text.indexOf('必须 · 覆盖年份') < text.indexOf('偏好 · 格式'));
+});
+
+test('offline fallback rejects unrelated China-only genome records and preserves recommendation reasons', () => {
+  const frog = {
+    title: 'A chromosome-level genome and haplotype assembly of Quasipaa robertingeri',
+    titleCn: '罗氏棘蛙染色体水平基因组与单倍型组装',
+    doi: '10.1038/frog',
+    abstract: 'Endemic species in western China with 98% coverage.',
+    publishDate: '2026-11-29',
+  };
+  const urbanLst = {
+    title: 'Satellite remote sensing of urban expansion and land surface temperature in China',
+    titleCn: '中国城市扩张与地表温度卫星遥感数据集',
+    doi: '10.1038/urban-lst',
+    abstract: 'Remote sensing observations of built-up cities and land surface temperature in China.',
+    publishDate: '2026-08-01',
+  };
+  const q = '我想研究城市扩张与地表温度的关系，有哪些覆盖中国城市的遥感数据？';
+  assert.equal(matchScore(frog, q), 0);
+  const res = localResearch([frog, urbanLst], q);
+  assert.deepEqual(res.recommendations.map(r => r.doi), ['10.1038/urban-lst']);
+  assert.ok(reasonText('摘要报告30米建筑高度数据，空间覆盖与分辨率尚需核验。').includes('尚需核验'));
+});
+
+test('home search intent classifier distinguishes short keywords from natural-language questions', () => {
+  for (const kw of ['城市气候', 'MODIS', '生物多样性', '10.1038/s41597-026-08362-1']) {
+    assert.equal(looksLikeResearchQuestion(kw), false, `Expected keyword mode for: ${kw}`);
+  }
+  for (const q of [
+    '我想找中国省际碳排放数据',
+    '有哪些覆盖中国城市的遥感数据？',
+    '糖尿病患者的长期随访与临床测量数据',
+  ]) {
+    assert.equal(looksLikeResearchQuestion(q), true, `Expected question mode for: ${q}`);
+  }
+});
+
+test('localResearch builds paper-specific reasons without boilerplate label substitution', () => {
+  const autoCorpus = {
+    title: 'Machine-learning annotated corpus of Canadian climate articles',
+    titleCn: '加拿大气候文章机器学习标注语料库',
+    doi: '10.1038/auto-climate',
+    abstract: 'An annotated corpus of English climate news articles.',
+    interpretationCn: '该数据集构建了加拿大英语气候新闻语料库，采用机器学习自动标注，可用于气候传播分析。',
+    tags: ['气候传播', '新闻语料库'],
+    Subject: 'AI与计算',
+    publishDate: '2026-09-10',
+  };
+  const zhPaper = {
+    title: 'Human-annotated Chinese text classification dataset for legal review',
+    titleCn: '中文法律冲突审查与文本分类数据集',
+    doi: '10.1038/zh-legal',
+    abstract: 'A human-annotated Chinese text classification dataset containing 6,995 provisions.',
+    interpretationCn: '该数据集包含6,995条人工标注的中文立法条款并设冲突分类任务，可用于自动化法律冲突审查研究。',
+    tags: ['法律冲突审查', '中文法律数据集'],
+    Subject: 'AI与计算',
+    publishDate: '2026-09-12',
+  };
+  const res = localResearch([autoCorpus, zhPaper], '中文文本分类与人工标注数据');
+  assert.equal(res.recommendations[0].doi, '10.1038/zh-legal');
+  assert.ok(res.recommendations[0].reason.includes('法律冲突审查'));
+  assert.ok(!res.recommendations[0].reason.includes('具体参数与时空范围请查看原文确认'));
+  if (res.recommendations[1]) {
+    assert.notEqual(res.recommendations[0].reason, res.recommendations[1].reason);
+    assert.ok(res.recommendations[1].reason.includes('未直接提及'));
+  }
 });

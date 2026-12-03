@@ -96,6 +96,128 @@ class ResearchWorkspaceTest(unittest.TestCase):
         self.assertEqual([a['doi'] for a in result['articles']], ['10.1234/other'])
         self.assertEqual(self.client.post('/api/catalog/lookup', json={'keys': ['x'] * 501}).status_code, 400)
 
+    def test_specificity_gate_rejects_unrelated_china_frog_genome_noise(self):
+        frog_paper = {
+            'doi': '10.1038/frog-genome',
+            'title': 'A chromosome-level genome and haplotype assembly of Quasipaa robertingeri',
+            'titleCn': '罗氏棘蛙染色体水平基因组与单倍型组装',
+            'abstract': 'This dataset covers an endemic frog species distributed in western China.',
+            'Subject': '生物与组学',
+            'publishDate': '2026-11-29',
+        }
+        expansion_paper = {
+            'doi': '10.5194/urban-expansion',
+            'title': 'Mapping three decades of urban growth in China: 30m annual building height dataset',
+            'titleCn': '绘制中国三十年城市增长：30米年度建筑高度数据集',
+            'abstract': 'Satellite remote sensing observations of built-up urban expansion across Chinese cities.',
+            'Subject': '地理与环境',
+            'publishDate': '2026-07-24',
+        }
+        lst_paper = {
+            'doi': '10.5194/china-lst',
+            'title': 'Downscaled land surface temperature dataset over China from FY-4A satellite',
+            'titleCn': '基于FY-4A卫星的中国降尺度地表温度数据集',
+            'abstract': 'Daily land surface temperature derived from thermal infrared remote sensing in China.',
+            'Subject': '地理与环境',
+            'publishDate': '2026-08-26',
+        }
+        server.articles_data = [frog_paper, expansion_paper, lst_paper]
+        query = '我想研究城市扩张与地表温度的关系，有哪些覆盖中国城市的遥感数据？'
+        with patch.object(server.FAISS_STORE, 'search', return_value=[]), patch.object(server, 'generate_ai_recommendation', return_value=None):
+            result = self.client.post('/api/research-assistant', json={'message': query}).get_json()
+        dois = [r['doi'] for r in result['recommendations']]
+        self.assertIn('10.5194/urban-expansion', dois)
+        self.assertIn('10.5194/china-lst', dois)
+        self.assertNotIn('10.1038/frog-genome', dois)
+        self.assertTrue(result['answer'])
+        self.assertTrue(all(r.get('reason') for r in result['recommendations']))
+
+    def test_word_boundary_prevents_substring_false_positives(self):
+        fdg_pet = {
+            'doi': '10.1038/fdg-pet',
+            'title': 'Whole-body FDG PET/CT dataset in oncology',
+            'abstract': 'Fluorodeoxyglucose imaging across generated cohorts.',
+            'Subject': '医学与健康',
+            'publishDate': '2026-09-01',
+        }
+        diabetes = {
+            'doi': '10.1038/t1d-cohort',
+            'title': 'Longitudinal clinical blood glucose monitoring in type 1 diabetes patients',
+            'abstract': 'Follow-up clinical dataset of diabetes patients.',
+            'Subject': '医学与健康',
+            'publishDate': '2026-08-01',
+        }
+        server.articles_data = [fdg_pet, diabetes]
+        with patch.object(server.FAISS_STORE, 'search', return_value=[]):
+            found = server.retrieve_research_candidates('糖尿病患者的长期随访与临床测量数据')
+        self.assertEqual([c['article']['doi'] for c in found], ['10.1038/t1d-cohort'])
+
+    def test_streaming_ndjson_emits_preliminary_candidates_answer_deltas_and_final(self):
+        import json as _json
+        fake_events = [
+            ('delta', '建议采用卫星地表温度数据集，'),
+            ('delta', '结合原文确认分辨率。'),
+            ('result', {
+                'answer': '建议采用卫星地表温度数据集，结合原文确认分辨率。',
+                'recommendations': [{'id': PAPER['doi'], 'reason': '摘要报告中国卫星温度观测。'}],
+            }),
+        ]
+        with patch.object(server.FAISS_STORE, 'search', return_value=[]), patch.object(server, 'stream_ai_recommendation_events', return_value=iter(fake_events)):
+            resp = self.client.post('/api/research-assistant', json={
+                'message': '中国城市温度观测数据',
+                'followUps': ['优先卫星观测'],
+                'stream': True,
+            })
+            body_text = resp.get_data(as_text=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('application/x-ndjson', resp.content_type)
+        frames = [_json.loads(line) for line in body_text.splitlines() if line.strip()]
+        self.assertEqual(frames[0]['type'], 'candidates')
+        self.assertEqual(frames[0]['recommendations'][0]['doi'], PAPER['doi'])
+        deltas = [f['delta'] for f in frames if f['type'] == 'answer_delta']
+        self.assertEqual(''.join(deltas), '建议采用卫星地表温度数据集，结合原文确认分辨率。')
+        final = frames[-1]
+        self.assertEqual(final['type'], 'final')
+        self.assertEqual(final['mode'], 'ai')
+        self.assertEqual(final['followUps'], ['优先卫星观测'])
+        self.assertEqual(final['recommendations'][0]['reason'], '摘要报告中国卫星温度观测。')
+        # Invalid followUps rejected with 400
+        bad = self.client.post('/api/research-assistant', json={'message': '中国城市温度', 'followUps': ['x'] * 7})
+        self.assertEqual(bad.status_code, 400)
+
+    def test_recommendation_reason_is_paper_specific_and_never_fabricates_narrow_labels(self):
+        auto_climate_corpus = {
+            'doi': '10.1038/auto-climate',
+            'title': 'Machine-learning annotated corpus of Canadian climate articles',
+            'titleCn': '加拿大气候文章机器学习标注语料库',
+            'abstract': 'An annotated benchmark corpus of 280,000 English climate news articles.',
+            'interpretationCn': '该数据集构建了加拿大英语气候新闻语料库，采用机器学习自动标注，可用于气候传播分析。',
+            'tags': ['气候传播', '新闻语料库', '机器学习标注'],
+            'Subject': 'AI与计算',
+            'publishDate': '2026-09-10',
+        }
+        zh_legal_paper = {
+            'doi': '10.1038/zh-legal',
+            'title': 'Chinese Legal Conflict Review Dataset with Human-Annotated Provisions',
+            'titleCn': '中文法律冲突审查与文本分类数据集',
+            'abstract': 'A human-annotated Chinese text classification dataset containing 6,995 provisions.',
+            'interpretationCn': '该数据集构建了中文法律冲突审查数据集，包含6,995条人工标注的立法条款并设冲突分类任务，可用于自动化法律冲突审查研究。',
+            'tags': ['法律冲突审查', '中文法律数据集', '文本分类'],
+            'Subject': 'AI与计算',
+            'publishDate': '2026-09-12',
+        }
+        server.articles_data = [auto_climate_corpus, zh_legal_paper]
+        with patch.object(server.FAISS_STORE, 'search', return_value=[]), patch.object(server, 'generate_ai_recommendation', return_value=None):
+            result = self.client.post('/api/research-assistant', json={'message': '中文文本分类与人工标注数据'}).get_json()
+        recs = result['recommendations']
+        self.assertEqual(recs[0]['doi'], '10.1038/zh-legal')
+        self.assertIn('6,995', recs[0]['reason'])
+        self.assertIn('法律冲突审查', recs[0]['reason'])
+        if len(recs) > 1:
+            self.assertNotEqual(recs[0]['reason'], recs[1]['reason'])
+            # Must NOT falsely claim the English machine-annotated climate corpus has "人工标注" or "文本分类"
+            self.assertIn('未直接提及', recs[1]['reason'])
+
 
 if __name__ == '__main__':
     unittest.main()
