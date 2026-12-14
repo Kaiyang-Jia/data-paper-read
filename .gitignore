@@ -7,7 +7,6 @@ backups/
 !site/package-lock.json
 !site/tsconfig.json
 !site/public/data/articles.json
-!site/drizzle/meta/_journal.json
 !site/public/data/requirements-framework.json
 !miniprogram/**/*.json
 !research/project_updates.json
