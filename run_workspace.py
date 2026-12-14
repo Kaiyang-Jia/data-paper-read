@@ -67,7 +67,7 @@ def main():
             if stop_file.exists() or any(child.poll() is not None for child in children):
                 break
             try:
-                with urllib.request.urlopen('http://127.0.0.1:3000/api/catalog', timeout=2) as response:
+                with urllib.request.urlopen('http://127.0.0.1:3000/api/catalog/page?size=1', timeout=2) as response:
                     ready = response.status == 200
             except Exception:
                 pass

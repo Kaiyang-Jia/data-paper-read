@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   Article,
@@ -9,9 +10,11 @@ import {
   formatGbt7714,
   keyOf,
   localResearch,
+  looksLikeResearchQuestion,
   matchScore,
   normalizeCatalog,
   presentArticle,
+  reasonText,
   repositoryUrlOf,
   sourceUrl,
 } from "./lib/catalog";
@@ -71,6 +74,7 @@ export default function Home() {
     [page, setPage] = useState(1);
   const [profilesOnly, setProfilesOnly] = useState(false);
   const [questionMode, setQuestionMode] = useState(false);
+  const [modePinned, setModePinned] = useState(false);
   const [homeQuery, setHomeQuery] = useState("");
   const [recentFeed, setRecentFeed] = useState<Article[]>([]);
   const [recentSummary, setRecentSummary] = useState<Catalog["summary"] | null>(null);
@@ -78,6 +82,8 @@ export default function Home() {
   const [need, setNeed] = useState(""),
     [result, setResult] = useState<ResearchResult | null>(null),
     [submittedNeed, setSubmittedNeed] = useState(""),
+    [followUps, setFollowUps] = useState<string[]>([]),
+    [followUpInput, setFollowUpInput] = useState(""),
     [busy, setBusy] = useState(false);
   const [compare, setCompare] = useState<string[]>([]);
   const [requirementDraft, setRequirementDraft] = useState(emptyDraft);
@@ -91,6 +97,7 @@ export default function Home() {
   const skipUrlSync = useRef(false);
   const pendingPaperKey = useRef("");
   const pendingAutoResearch = useRef<string | null>(null);
+  const fullSnapshotRef = useRef<Article[] | null>(null);
   const articles = useMemo(() => data?.articles || [], [data]);
   const account = useAccountLibrary(known, setNotice);
   const { saved, notes } = account;
@@ -108,7 +115,7 @@ export default function Home() {
     setLastOwner(owner);
     if (lastOwner) {
       setContinuation(undefined); setProjectSeed(undefined); setCompare([]); setComparing(false); setSelected(null);
-      setNeed(''); setSubmittedNeed(''); setResult(null); setBusy(false); setKnown([]);
+      setNeed(''); setSubmittedNeed(''); setFollowUps([]); setFollowUpInput(''); setResult(null); setBusy(false); setKnown([]);
       setRequirementDraft(emptyDraft()); setSubmittedRequirements(undefined); setComparisonRequirements(undefined);
     }
   }
@@ -330,6 +337,7 @@ export default function Home() {
     setView(next);
     setProfilesOnly(false);
     setHomeQuery("");
+    setModePinned(false);
     setPage(1);
     setQuery("");
     setSubject("");
@@ -368,7 +376,7 @@ export default function Home() {
   }
   function continueProject(project: Project) {
     searchVersion.current++;
-    setBusy(false); setResult(null); setNeed(project.question); setSubmittedNeed(project.question);
+    setBusy(false); setResult(null); setNeed(project.question); setSubmittedNeed(project.question); setFollowUps([]); setFollowUpInput('');
     setRequirementDraft(requirementsDraft(project.requirements)); setSubmittedRequirements(project.requirements);
     setCompare([]); setComparisonRequirements(undefined); setContinuation({owner,project}); navigate('research');
   }
@@ -412,48 +420,177 @@ export default function Home() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  async function executeResearch(rawText: string, draft = requirementDraft) {
+  async function executeResearch(rawText: string, draft = requirementDraft, activeFollowUps: string[] = []) {
     if (!data || busy) return;
     const text = rawText.trim();
     if (text.length < 4) {
       setNotice("请用至少 4 个字描述你的研究需求。");
       return;
     }
+    const combinedQuery = activeFollowUps.length ? `${text}；${activeFollowUps.join("；")}` : text;
     let requirements: Requirements;
     try { requirements = buildRequirements(draft); }
     catch (error) { setNotice(error instanceof Error ? error.message : '请检查需求条件'); return; }
-    function fallback() {
-      const response = localResearch(known, text);
-      return {...response, requirements, recommendations: response.recommendations.map(a => ({...a, requirementsAssessment: offlineAssessment(requirements)}))};
+    async function fallback(): Promise<ResearchResult> {
+      // 1. Prefer server-side full-catalog BM25F search instead of scanning partial `known` cards
+      try {
+        const params = new URLSearchParams({ page: "1", size: "6", q: combinedQuery, sort: "relevance" });
+        const pageRes = await fetch(`/api/catalog/page?${params}`, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+        if (pageRes.ok) {
+          const payload = normalizeCatalog(await pageRes.json());
+          const ranked = localResearch(payload.articles, combinedQuery);
+          const items = (ranked.recommendations.length ? ranked.recommendations : payload.articles.slice(0, 5)).map(a => ({
+            ...presentArticle(a),
+            requirementsAssessment: offlineAssessment(requirements),
+          }));
+          return {
+            mode: "local",
+            answer: ranked.answer,
+            requirements,
+            followUps: activeFollowUps,
+            recommendations: items,
+          };
+        }
+      } catch {
+        // Proceed to static full-snapshot fallback
+      }
+      // 2. Load the complete checked-in snapshot rather than relying on 6-12 recently viewed items
+      let pool = fullSnapshotRef.current;
+      if (!pool) {
+        try {
+          const snapRes = await fetch("/data/articles.json", { cache: "force-cache" });
+          if (snapRes.ok) {
+            pool = normalizeCatalog(await snapRes.json()).articles;
+            fullSnapshotRef.current = pool;
+          }
+        } catch {
+          // Ignore snapshot fetch failure
+        }
+      }
+      const response = localResearch(pool && pool.length ? pool : known, combinedQuery);
+      return {
+        ...response,
+        requirements,
+        followUps: activeFollowUps,
+        recommendations: response.recommendations.map(a => ({
+          ...a,
+          requirementsAssessment: offlineAssessment(requirements),
+        })),
+      };
     }
     const version = ++searchVersion.current;
     saveRecentQuery(text);
     setBusy(true);
     setResult(null);
     setSubmittedNeed(text);
+    setFollowUps(activeFollowUps);
     setSubmittedRequirements(requirements);
     setComparisonRequirements(undefined);
     try {
       if (!data.capabilities?.assistant) {
-        setResult(fallback());
+        const fb = await fallback();
+        if (version === searchVersion.current) setResult(fb);
         return;
       }
       const response = await fetch("/api/research", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, requirements }),
-        signal: AbortSignal.timeout(48000),
+        body: JSON.stringify({ message: text, followUps: activeFollowUps, requirements, stream: true }),
+        signal: AbortSignal.timeout(58000),
       });
       if (version !== searchVersion.current) return;
       if (!response.ok) {
-        if (response.status === 400) { const error = await response.json() as {message?: string}; setNotice(typeof error.message === 'string' ? error.message : '需求条件格式不正确'); return; }
+        if (response.status === 400 || response.status === 429) {
+          const error = await response.json() as {message?: string};
+          setNotice(typeof error.message === 'string' ? error.message : '请求格式或频率受限，请稍后重试');
+          return;
+        }
         throw new Error();
       }
+      const contentType = response.headers.get("content-type") || "";
+      if (contentType.includes("application/x-ndjson") && response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let receivedFinal = false;
+
+        const handleLine = (line: string) => {
+          const trimmed = line.trim();
+          if (!trimmed || version !== searchVersion.current) return;
+          const evt = JSON.parse(trimmed) as {
+            type?: string;
+            delta?: string;
+            mode?: string;
+            answer?: string;
+            recommendations?: Article[];
+            totalCatalog?: number;
+            preliminaryCount?: number;
+          };
+          if (evt.type === "candidates" && Array.isArray(evt.recommendations)) {
+            const recs = evt.recommendations.map(presentArticle);
+            setKnown(old => [...new Map([...old, ...recs].map(a => [keyOf(a), a])).values()]);
+            setResult({
+              mode: "streaming",
+              preliminary: true,
+              totalCatalog: evt.totalCatalog,
+              preliminaryCount: evt.preliminaryCount,
+              answer: "",
+              recommendations: recs,
+              requirements,
+              followUps: activeFollowUps,
+            });
+          } else if (evt.type === "answer_delta" && typeof evt.delta === "string") {
+            setResult(prev =>
+              prev
+                ? { ...prev, answer: prev.answer + evt.delta }
+                : {
+                    mode: "streaming",
+                    preliminary: true,
+                    answer: evt.delta || "",
+                    recommendations: [],
+                    requirements,
+                    followUps: activeFollowUps,
+                  },
+            );
+          } else if (evt.type === "final" && Array.isArray(evt.recommendations)) {
+            receivedFinal = true;
+            const recs = evt.recommendations.map(presentArticle);
+            setKnown(old => [...new Map([...old, ...recs].map(a => [keyOf(a), a])).values()]);
+            setResult({
+              mode: evt.mode || "ai",
+              preliminary: false,
+              answer: evt.answer || "",
+              recommendations: recs,
+              requirements,
+              followUps: activeFollowUps,
+            });
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          for (const line of lines) handleLine(line);
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) handleLine(buffer);
+        if (!receivedFinal) throw new Error("Incomplete stream");
+        return;
+      }
+
       const answer = (await response.json()) as ResearchResult;
       if (!Array.isArray(answer.recommendations)) throw new Error();
-      if (version === searchVersion.current) setResult({...answer, recommendations: answer.recommendations.map(presentArticle)});
+      if (version === searchVersion.current) {
+        const recs = answer.recommendations.map(presentArticle);
+        setKnown(old => [...new Map([...old, ...recs].map(a => [keyOf(a), a])).values()]);
+        setResult({...answer, followUps: activeFollowUps, recommendations: recs});
+      }
     } catch {
-      if (version === searchVersion.current) setResult(fallback());
+      const fb = await fallback();
+      if (version === searchVersion.current) setResult(fb);
 
     } finally {
       if (version === searchVersion.current) setBusy(false);
@@ -461,7 +598,24 @@ export default function Home() {
   }
   function research(event: React.FormEvent) {
     event.preventDefault();
-    void executeResearch(need);
+    setFollowUpInput("");
+    void executeResearch(need, requirementDraft, []);
+  }
+  function applyFollowUp(refinement: string) {
+    const clean = refinement.trim();
+    if (!clean || busy || !submittedNeed) return;
+    if (followUps.length >= 6) {
+      setNotice("最多连续添加 6 条追问限定条件，可先移除部分条件。");
+      return;
+    }
+    if (followUps.includes(clean)) return;
+    setFollowUpInput("");
+    void executeResearch(submittedNeed, requirementDraft, [...followUps, clean]);
+  }
+  function removeFollowUp(target: string) {
+    if (busy || !submittedNeed) return;
+    const next = followUps.filter(item => item !== target);
+    void executeResearch(submittedNeed, requirementDraft, next);
   }
   useEffect(() => {
     if (view !== "research" || !data || !pendingAutoResearch.current) return;
@@ -577,7 +731,12 @@ export default function Home() {
               onClick={() => { navigate("discover"); setDays("7"); }}>每日上新</button>
             <button aria-current={view === "about" ? "page" : undefined}
               onClick={() => navigate("about")}>关于</button>
-            {!account.user && <button className="header-login" onClick={() => setAccountOpen(true)}>登录</button>}
+            {!account.user && (
+              <>
+                <Link className="header-register" href="/register">注册</Link>
+                <Link className="header-login" href="/login">登录</Link>
+              </>
+            )}
             <div className="user-control">
               <button className="avatar-toggle" popoverTarget="user-navigation" aria-label="用户菜单">
                 <span className="avatar-face">{account.user
@@ -592,9 +751,20 @@ export default function Home() {
                 {account.user && <button onClick={() => { userMenu.current?.hidePopover(); navigate("history"); }}>
                   <Icon name="clock" />最近阅读
                 </button>}
-                <button onClick={() => { userMenu.current?.hidePopover(); setAccountOpen(true); }}>
-                  <Icon name="user" />{account.user ? "账户设置" : "登录或注册"}
-                </button>
+                {account.user ? (
+                  <button onClick={() => { userMenu.current?.hidePopover(); setAccountOpen(true); }}>
+                    <Icon name="user" />账户设置
+                  </button>
+                ) : (
+                  <>
+                    <Link href="/login" onClick={() => userMenu.current?.hidePopover()}>
+                      <Icon name="user" />登录账号
+                    </Link>
+                    <Link href="/register" onClick={() => userMenu.current?.hidePopover()}>
+                      <Icon name="plus" />注册新账号
+                    </Link>
+                  </>
+                )}
               </div>
             </div>
           </nav>
@@ -616,29 +786,42 @@ export default function Home() {
                 <h1 id="discovery-title"><span className="paper-mark" aria-hidden="true" />发现研究数据</h1>
                 {view === "home" ? (
                   <>
-                    <form className="search-composer" role="search" onSubmit={event => {
-                      event.preventDefault();
-                      const trimmed = homeQuery.trim();
-                      if (questionMode) {
-                        setNeed(trimmed);
-                        if (trimmed.length >= 4) pendingAutoResearch.current = trimmed;
-                        navigate("research");
-                      } else {
-                        navigate("discover");
-                        setQuery(trimmed);
-                      }
-                    }}>
-                      <input id="catalog-search" type="search" aria-label={questionMode ? "描述研究问题" : "搜索数据论文"}
-                        placeholder={questionMode ? "描述你的研究问题或数据需求…" : "搜索研究主题、变量或数据名称…"}
-                        value={homeQuery} onChange={event => setHomeQuery(event.target.value)} />
-                      <div className="composer-tools">
-                        <div className="search-modes" role="group" aria-label="检索方式">
-                          <button type="button" aria-pressed={!questionMode} onClick={() => setQuestionMode(false)}><Icon name="search" />关键词</button>
-                          <button type="button" aria-pressed={questionMode} onClick={() => setQuestionMode(true)}><Icon name="sliders" />研究问题</button>
-                        </div>
-                        <button className="submit-search" aria-label={questionMode ? "继续设置研究条件" : "搜索"} title={questionMode ? "继续设置研究条件" : "搜索"}><Icon name="arrow" /></button>
-                      </div>
-                    </form>
+                    {(() => {
+                      const autoQuestion = !modePinned && looksLikeResearchQuestion(homeQuery);
+                      const effectiveQuestion = modePinned ? questionMode : (questionMode || autoQuestion);
+                      return (
+                        <form className="search-composer" role="search" onSubmit={event => {
+                          event.preventDefault();
+                          const trimmed = homeQuery.trim();
+                          if (effectiveQuestion) {
+                            setNeed(trimmed);
+                            if (trimmed.length >= 4) pendingAutoResearch.current = trimmed;
+                            navigate("research");
+                          } else {
+                            navigate("discover");
+                            setQuery(trimmed);
+                          }
+                        }}>
+                          <input id="catalog-search" type="search" aria-label={effectiveQuestion ? "描述研究问题" : "搜索数据论文"}
+                            placeholder={effectiveQuestion ? "描述你的研究问题或数据需求…" : "搜索研究主题、变量或直接输入研究问题…"}
+                            value={homeQuery} onChange={event => {
+                              const val = event.target.value;
+                              setHomeQuery(val);
+                              if (!val.trim()) setModePinned(false);
+                            }} />
+                          <div className="composer-tools">
+                            <div className="search-modes" role="group" aria-label="检索方式">
+                              <button type="button" aria-pressed={!effectiveQuestion} onClick={() => { setModePinned(true); setQuestionMode(false); }}><Icon name="search" />关键词</button>
+                              <button type="button" aria-pressed={effectiveQuestion} onClick={() => { setModePinned(true); setQuestionMode(true); }}><Icon name="sliders" />研究问题</button>
+                            </div>
+                            {autoQuestion && !questionMode && (
+                              <span className="intent-hint">已识别为研究问题，回车开启智能选数</span>
+                            )}
+                            <button className="submit-search" aria-label={effectiveQuestion ? "智能检索候选数据" : "搜索"} title={effectiveQuestion ? "智能检索候选数据" : "搜索"}><Icon name="arrow" /></button>
+                          </div>
+                        </form>
+                      );
+                    })()}
                     <div className="topic-shortcuts">
                       {["城市气候", "遥感", "生物多样性"].map(topic =>
                         <button key={topic} onClick={() => { navigate("discover"); setQuery(topic); }}><Icon name="search" />{topic}</button>
@@ -1011,28 +1194,94 @@ export default function Home() {
                         </button>
                       </div>
                     </form>
-                    {busy && (
+                    {busy && !result && (
                       <div className="loading" role="status">
                         <span className="loader" />
-                        正在检索文献…
+                        正在从全量论文库中锁定高相关候选…
                       </div>
                     )}
                     {result && (
                       <div className="research-results" aria-live="polite">
                         <div className="result-summary">
-
-                          <h2>
-                            为这个问题找到 {result.recommendations.length}{" "}
-                            条线索
-                          </h2>
+                          <div className="result-header-row">
+                            <h2>
+                              {result.preliminary
+                                ? `已初筛锁定 ${result.preliminaryCount || result.recommendations.length} 篇高相关数据，正在深度精排…`
+                                : `为这个问题找到 ${result.recommendations.length} 条线索`}
+                            </h2>
+                            <span className={`mode-badge mode-${result.mode || "local"}`}>
+                              {result.preliminary
+                                ? "AI 实时分析中…"
+                                : result.mode === "ai"
+                                  ? "AI 深度筛选与搭配建议"
+                                  : result.mode === "local"
+                                    ? "全库概念检索匹配"
+                                    : "离线快照检索"}
+                            </span>
+                          </div>
                           <p className="submitted-need">
                             研究需求：{submittedNeed}
                           </p>
-                          <button className="primary" onClick={() => prepareProject(result.recommendations, submittedRequirements || buildRequirements(emptyDraft()), submittedNeed)}>{projectLabel}</button>
-                          {currentProject && <button className="secondary" onClick={() => prepareProject(result.recommendations, submittedRequirements || buildRequirements(emptyDraft()), submittedNeed, true)}>另存为新课题</button>}
-                          {!result.recommendations.length && <p>尝试调整关键词或筛选条件。</p>}
+                          {!!followUps.length && (
+                            <div className="followup-active-tags" aria-label="已应用的追问限定条件">
+                              <span>追加限定：</span>
+                              {followUps.map(item => (
+                                <button key={item} type="button" className="followup-chip" disabled={busy} onClick={() => removeFollowUp(item)} title="点击移除该限定条件">
+                                  <span>{item}</span>
+                                  <b aria-hidden="true">×</b>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {(result.preliminary || reasonText(result.answer)) && (
+                            <div className={`research-answer${result.preliminary ? " is-streaming" : ""}`}>
+                              <strong>选数建议：</strong>
+                              <span>
+                                {reasonText(result.answer) || (
+                                  <em className="streaming-placeholder">
+                                    已扫描 {(result.totalCatalog || data.summary.totalCount || 0).toLocaleString()} 篇数据论文并提取下方初筛卡片，正在核对原文摘要生成多源搭配建议…
+                                  </em>
+                                )}
+                              </span>
+                            </div>
+                          )}
+                          {!result.preliminary && (
+                            <div className="followup-box">
+                              <div className="followup-quick">
+                                <span>继续收敛：</span>
+                                {[
+                                  "优先近五年（2021年及以后）发表或覆盖近期的数据",
+                                  "优先高空间或高时间分辨率的数据集",
+                                  "仅保留直接观测核心变量、无需二次推算的数据",
+                                ].filter(q => !followUps.includes(q)).slice(0, 3).map(preset => (
+                                  <button key={preset} type="button" disabled={busy} onClick={() => applyFollowUp(preset)}>
+                                    + {preset.replace(/^优先|^仅保留/, "")}
+                                  </button>
+                                ))}
+                              </div>
+                              <form className="followup-form" onSubmit={e => { e.preventDefault(); applyFollowUp(followUpInput); }}>
+                                <input
+                                  type="text"
+                                  aria-label="在当前结果基础上追问或追加限定条件"
+                                  placeholder="基于当前结果继续追问或追加限定（如：限定长三角区域、只要日尺度数据…）"
+                                  maxLength={200}
+                                  disabled={busy}
+                                  value={followUpInput}
+                                  onChange={e => setFollowUpInput(e.target.value)}
+                                />
+                                <button type="submit" className="secondary" disabled={busy || !followUpInput.trim()}>
+                                  追问收敛
+                                </button>
+                              </form>
+                            </div>
+                          )}
+                          <div className="result-actions">
+                            <button className="primary" disabled={Boolean(result.preliminary)} onClick={() => prepareProject(result.recommendations, submittedRequirements || buildRequirements(emptyDraft()), followUps.length ? `${submittedNeed}（${followUps.join("；")}）` : submittedNeed)}>{projectLabel}</button>
+                            {currentProject && <button className="secondary" disabled={Boolean(result.preliminary)} onClick={() => prepareProject(result.recommendations, submittedRequirements || buildRequirements(emptyDraft()), followUps.length ? `${submittedNeed}（${followUps.join("；")}）` : submittedNeed, true)}>另存为新课题</button>}
+                          </div>
+                          {!result.preliminary && !result.recommendations.length && <p>尝试放宽追问限定条件或调整关键词。</p>}
                         </div>
-                        <div className="paper-grid single">
+                        <div className={`paper-grid single${result.preliminary ? " is-preliminary" : ""}`}>
                           {result.recommendations.map(card)}
                         </div>
                       </div>
@@ -1066,7 +1315,7 @@ export default function Home() {
                   <div className="about-grid">
                     <article><h2>文献收录</h2><dl><dt>文献数量</dt><dd>{(data.summary.totalCount || 0).toLocaleString()}</dd><dt>来源期刊</dt><dd>{journals.length}</dd>{latest && <><dt>最新发表</dt><dd>{latest}</dd></>}</dl></article>
                     <article><h2>期刊来源</h2><a href="https://www.nature.com/sdata/" target="_blank" rel="noreferrer">Scientific Data ↗</a><a href="https://essd.copernicus.org/" target="_blank" rel="noreferrer">Earth System Science Data ↗</a></article>
-                    <article><h2>文献管理</h2><p>收藏文献，记录研究笔记，并导出 Markdown 清单。</p><p>收藏与笔记保存在当前浏览器。</p></article>
+                    <article><h2>文献管理与课题工作台</h2><p>支持游客本地暂存与登录账号多端云同步，可收藏文献、记录阅读笔记、建立课题筛选清单并导出 Markdown 报告。</p><p>所有推荐依据均基于论文公开标题与摘要，具体数据许可与文件细节请沿 DOI 前往原文核实。</p></article>
                   </div>
                 </section>
               )}
@@ -1076,7 +1325,18 @@ export default function Home() {
             <span>
               DataPaper <b> / </b> 为研究发现数据
             </span>
-            <span>Research Intelligence</span>
+            <span className="footer-right">
+              <a
+                className="icp-link"
+                href="https://beian.miit.gov.cn/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                宁ICP备2026005109号
+              </a>
+              <b> · </b>
+              <span>Research Intelligence</span>
+            </span>
           </footer>
         </main>
       </div>
@@ -1191,7 +1451,13 @@ export default function Home() {
 
                 </>
               )}
-              {selected.abstract && <><h3>摘要</h3><p className="full-abstract">{selected.abstract}</p></>}
+              {selected.abstract ? (
+                <><h3>摘要</h3><p className="full-abstract">{selected.abstract}</p></>
+              ) : (
+                !selected.interpretationCn && (
+                  <p className="missing-abstract-note">该条目来源暂未提供公开摘要，仅收录原始标题与发表元数据；请点击上方“前往原文”查看完整数据说明与下载入口。</p>
+                )
+              )}
               <DatasetAttributes profile={selected.dataProfile} />
               <AttributeAssessment assessment={selected.requirementsAssessment} fallback={sourceUrl(selected)} />
               <label className="note-label" htmlFor="paper-note">

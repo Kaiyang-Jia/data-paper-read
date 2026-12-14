@@ -76,6 +76,10 @@ class AccountStore:
             '''CREATE TABLE IF NOT EXISTS account_rate_limits (
                 bucket VARCHAR(64) PRIMARY KEY, attempts INTEGER NOT NULL,
                 reset_at BIGINT NOT NULL)''',
+            '''CREATE TABLE IF NOT EXISTS account_password_resets (
+                code_hash VARCHAR(64) PRIMARY KEY, user_id INTEGER NOT NULL,
+                email_hash VARCHAR(64) NOT NULL, expires_at BIGINT NOT NULL,
+                used_at BIGINT)''',
         ]
         with self.transaction() as connection:
             for sql in statements:
@@ -115,6 +119,48 @@ class AccountStore:
             result = self.execute(connection, 'UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?',
                                   (password_hash, user_id, previous_hash))
             if result.rowcount != 1:
+                return False
+            self.execute(connection, 'DELETE FROM account_sessions WHERE user_id = ?', (user_id,))
+        return True
+
+    def create_password_reset(self, user, ttl_seconds=900):
+        code = f'{secrets.randbelow(1000000):06d}'
+        now = int(time.time())
+        email_hash = self.digest(user['email'].lower())
+        code_hash = self.digest(f"reset:{user['email'].lower()}:{code}")
+        with self.transaction() as connection:
+            self.execute(connection, 'DELETE FROM account_password_resets WHERE expires_at <= ? OR user_id = ?',
+                         (now, user['id']))
+            self.execute(connection, 'INSERT INTO account_password_resets VALUES (?, ?, ?, ?, ?)',
+                         (code_hash, user['id'], email_hash, now + ttl_seconds, None))
+        return code
+
+    def reset_password_with_code(self, email, code, password_hash):
+        now = int(time.time())
+        normalized = email.lower()
+        email_hash = self.digest(normalized)
+        code_hash = self.digest(f'reset:{normalized}:{code}')
+        with self.transaction() as connection:
+            row = self.execute(
+                connection,
+                '''SELECT user_id FROM account_password_resets
+                   WHERE code_hash = ? AND email_hash = ? AND expires_at > ? AND used_at IS NULL''',
+                (code_hash, email_hash, now),
+            ).fetchone()
+            if not row:
+                return False
+            user_id = row['user_id']
+            self.lock_user(connection, user_id)
+            used = self.execute(
+                connection,
+                'UPDATE account_password_resets SET used_at = ? WHERE code_hash = ? AND used_at IS NULL',
+                (now, code_hash),
+            )
+            if used.rowcount != 1:
+                return False
+            updated = self.execute(connection, 'UPDATE users SET password_hash = ? WHERE id = ?',
+                                   (password_hash, user_id))
+            if updated.rowcount != 1:
                 return False
             self.execute(connection, 'DELETE FROM account_sessions WHERE user_id = ?', (user_id,))
         return True

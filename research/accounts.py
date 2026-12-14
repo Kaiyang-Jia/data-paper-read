@@ -1,4 +1,6 @@
 """JSON account API for the web workspace, sharing the legacy user database."""
+import ipaddress
+import os
 import re
 import secrets
 from datetime import timedelta
@@ -10,6 +12,21 @@ from werkzeug.exceptions import BadRequest
 
 from research import projects
 from research.account_store import AccountStore, NoteConflict, NoteTooLong
+from get_data.email_service import build_password_reset_email, send_email, smtp_is_configured
+
+
+def trusted_client_ip(req=None) -> str:
+    """Resolve real client IP ONLY when connected via local trusted reverse proxy."""
+    req = req or request
+    remote = str(req.remote_addr or '').strip()
+    if remote in {'127.0.0.1', '::1', 'localhost'}:
+        candidate = str(req.headers.get('X-Real-IP') or '').strip()
+        if candidate and len(candidate) <= 64:
+            try:
+                return ipaddress.ip_address(candidate).compressed
+            except ValueError:
+                pass
+    return remote or 'unknown'
 
 
 def register_account_api(app, backend, normalize_article):
@@ -116,8 +133,8 @@ def register_account_api(app, backend, normalize_article):
         registering = request.path.endswith('/register')
         if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email) or not isinstance(password, str) or not 8 <= len(password) <= 128:
             return jsonify(message='请输入有效邮箱和 8–128 位密码。'), 400
-        # Buckets never store raw email/IP and do not trust browser IP headers.
-        if not store().permit_attempt('email:' + email) or not store().permit_attempt('ip:' + str(request.remote_addr), limit=60):
+        # Buckets never store raw email/IP and only honor X-Real-IP set by local reverse proxy.
+        if not store().permit_attempt('email:' + email) or not store().permit_attempt('ip:' + trusted_client_ip(request), limit=60):
             return jsonify(message='尝试次数过多，请 15 分钟后重试。'), 429
         if registering:
             name = text(data.get('displayName'), 100)
@@ -169,6 +186,60 @@ def register_account_api(app, backend, normalize_article):
             return jsonify(message='账户已更新，请重新登录。'), 409
         session.clear()
         return jsonify(user=None, csrfToken=csrf(), message='密码已修改，请使用新密码重新登录。')
+
+    @api.post('/password/forgot')
+    def forgot_password():
+        data = payload()
+        email = text(data.get('email'), 254).lower()
+        if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
+            return jsonify(message='请输入有效的邮箱地址。'), 400
+        if not store().permit_attempt('reset-email:' + email, limit=5) or not store().permit_attempt(
+            'reset-ip:' + trusted_client_ip(request), limit=20
+        ):
+            return jsonify(message='验证码请求过于频繁，请 15 分钟后重试。'), 429
+        allow_dev_code = os.environ.get('DATAPAPER_ALLOW_DEV_RESET_CODE', '').lower() == 'true'
+        if not smtp_is_configured() and not allow_dev_code:
+            return jsonify(message='暂未配置邮件发信服务，暂时无法发送重置验证码，请稍后再试或联系管理员。'), 503
+        user = backend().get_user_by_email(email)
+        response = {
+            'ok': True,
+            'delivery': 'email' if smtp_is_configured() else 'local',
+            'message': '如果该邮箱已注册，6 位重置验证码已发送，15 分钟内有效。',
+        }
+        if user:
+            code = store().create_password_reset(user)
+            if smtp_is_configured():
+                try:
+                    send_email(build_password_reset_email(user, code))
+                except Exception as error:
+                    app.logger.error('Password reset email failed: %s', type(error).__name__)
+                    return jsonify(message='验证码邮件发送失败，请稍后重试。'), 503
+            elif allow_dev_code and store().sqlite:
+                app.logger.info('Local password reset code generated for %s: %s', email, code)
+                response['devCode'] = code
+                response['message'] = '当前为本地调试模式，已生成 6 位重置验证码。'
+        return jsonify(response)
+
+    @api.post('/password/reset')
+    def reset_password():
+        data = payload()
+        email = text(data.get('email'), 254).lower()
+        code = text(data.get('code'), 16)
+        new_password = data.get('password')
+        if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
+            return jsonify(message='请输入有效的邮箱地址。'), 400
+        if not re.fullmatch(r'\d{6}', code):
+            return jsonify(message='请输入 6 位数字验证码。'), 400
+        if not isinstance(new_password, str) or not 8 <= len(new_password) <= 128 or new_password != data.get('confirmPassword'):
+            return jsonify(message='新密码需为 8–128 位，且两次输入一致。'), 400
+        if not store().permit_attempt('reset-verify:' + email, limit=10) or not store().permit_attempt(
+            'reset-verify-ip:' + trusted_client_ip(request), limit=30
+        ):
+            return jsonify(message='尝试次数过多，请 15 分钟后重试。'), 429
+        if not store().reset_password_with_code(email, code, generate_password_hash(new_password)):
+            return jsonify(message='验证码无效或已过期，请重新获取。'), 400
+        session.clear()
+        return jsonify(user=None, csrfToken=csrf(), message='密码已重置，请使用新密码登录。')
 
     @api.get('/projects')
     @required

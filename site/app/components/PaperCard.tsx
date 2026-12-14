@@ -1,4 +1,4 @@
-import { Article, keyOf, contentText, sourceUrl, repositoryUrlOf } from "../lib/catalog";
+import { Article, keyOf, reasonText, sourceUrl, repositoryUrlOf } from "../lib/catalog";
 import { Icon } from "./Icon";
 import { AttributeAssessment } from "./AttributeAssessment";
 
@@ -47,12 +47,13 @@ export function PaperCard({
             <p>{a.evidence.text}</p>
           </details>
         )}
-        {research && contentText(a.reason) && <p className="reason">{contentText(a.reason)}</p>}
+        {research && reasonText(a.reason) && <p className="reason"><strong>推荐依据：</strong>{reasonText(a.reason)}</p>}
         <AttributeAssessment assessment={a.requirementsAssessment} fallback={sourceUrl(a)} compact />
         <div className="paper-bottom">
           <div className="tags">
             {a.Subject && <span>{a.Subject}</span>}
             {a.dataProfile && <span>含数据档案</span>}
+            {!a.abstract && !a.interpretationCn && <span className="tag-muted">仅标题线索</span>}
           </div>
           <div className="paper-actions">
             {repoUrl && (

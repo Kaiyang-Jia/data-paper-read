@@ -1,11 +1,16 @@
 """Stage and publish the catalog and matching incremental vector index."""
-import json, os, shutil, subprocess, sys, tempfile, time, urllib.request
+import fcntl, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
+sys.path.insert(0, str(Path('/opt/datapaper')))
+from research.retention import prune_update_artifacts
+
 root = Path('/opt/datapaper')
 state = Path('/var/lib/datapaper/update')
 live = root / 'site/public/data/articles.json'
 state.mkdir(parents=True, exist_ok=True)
+lock = (state / 'catalog-update.lock').open('a')
+fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
 with tempfile.TemporaryDirectory(prefix='run-', dir=state) as temp:
     stage = Path(temp)
     for part in ('research', 'get_data'):
@@ -23,6 +28,12 @@ with tempfile.TemporaryDirectory(prefix='run-', dir=state) as temp:
         except (ValueError, TypeError): pass
     start = (max(valid) if valid else date.today() - timedelta(days=14)) - timedelta(days=7)
     end = date.today()
+    if len(sys.argv) == 3:
+        start, end = date.fromisoformat(sys.argv[1]), date.fromisoformat(sys.argv[2])
+    elif len(sys.argv) != 1:
+        raise SystemExit('Expected no arguments, or start and end dates')
+    if start > end or end > date.today():
+        raise ValueError('Invalid date range')
     os.environ['CROSSREF_MAX_PAGES'] = '100'
     program = '''
 from pathlib import Path
@@ -30,14 +41,32 @@ from get_data.crossref_crawler import CrossrefCrawler
 from research.refresh_snapshot import refresh
 from research.abstract_backfill import backfill
 from research.enrich_catalog import enrich
-import sys
+import sys, os
 root=Path.cwd()
 out=root/'backups'/('crossref_'+sys.argv[1]+'_'+sys.argv[2]+'.jsonl')
-CrossrefCrawler().export_jsonl(out,sys.argv[1],sys.argv[2])
+crawler=CrossrefCrawler()
+audit={}
+original_get=crawler.session.get
+def checked_get(url, **kwargs):
+    response=original_get(url, **kwargs)
+    response.raise_for_status()
+    message=response.json().get('message', {})
+    row=audit.setdefault(url, {'expected': message.get('total-results'), 'received': 0})
+    row['received'] += len(message.get('items', []))
+    return response
+crawler.session.get=checked_get
+crawler.export_jsonl(out,sys.argv[1],sys.argv[2])
+for journal in crawler.journals:
+    url=f"{crawler.API_BASE}/journals/{journal['issn']}/works"
+    row=audit.get(url)
+    if not row or not isinstance(row['expected'], int) or row['received'] != row['expected']:
+        raise RuntimeError(f'Crossref pagination incomplete for {journal["name"]}: {row}')
+    print(f'Coverage checked: {journal["name"]} {row["received"]}/{row["expected"]}',flush=True)
 refresh(out)
 snapshot=root/'site/public/data/articles.json'
 backfill(snapshot,root/'backups/abstract_backfill_v1.jsonl',workers=3)
-report=enrich(snapshot,root/'backups/chinese_cards_v1.jsonl',workers=3)
+year=int(os.environ['DATAPAPER_UPDATE_YEAR']) if os.environ.get('DATAPAPER_UPDATE_YEAR') else None
+report=enrich(snapshot,root/'backups/chinese_cards_v1.jsonl',workers=1 if os.environ.get('CARD_PROVIDER') == 'qiniu' else 3,year=year)
 if report['failed']: raise RuntimeError('Chinese processing incomplete')
 '''
     print(f'Updating Crossref {start} to {end}', flush=True)
@@ -91,4 +120,5 @@ print(f'Validated vector index: {count} papers, {changed} new vectors',flush=Tru
         os.replace(new_link, current)
         subprocess.run(['systemctl','restart','datapaper-api'], check=False)
         raise
-    print(f'Published: {len(before["articles"])} -> {len(updated["articles"])} papers', flush=True)
+    gc_stats = prune_update_artifacts(state, vector_root)
+    print(f'Published: {len(before["articles"])} -> {len(updated["articles"])} papers | GC freed {gc_stats["freedBytes"] // (1024 * 1024)} MB', flush=True)

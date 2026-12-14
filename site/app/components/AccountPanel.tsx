@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { AccountLibrary } from "../lib/use-account-library";
 import { keyOf } from "../lib/catalog";
@@ -64,7 +65,12 @@ export function AccountPanel({ account, open, close, initialMode = "profile" }: 
         {activeMode === "password" && <p className="account-description">修改后所有设备需重新登录。请先保存未同步的笔记。</p>}
         <button className="primary" disabled={busy || account.phase === "loading" || account.phase === "unavailable"}>{busy ? "正在处理…" : activeMode === "register" ? "注册并登录" : activeMode === "login" ? "登录" : "保存更改"}</button>
       </form>}
-      {!account.user && <button className="account-switch" disabled={busy} onClick={() => select(activeMode === "login" ? "register" : "login")}>{activeMode === "login" ? "没有账号？创建账号" : "已有账号？返回登录"}</button>}
+      {!account.user && (
+        <div className="account-switch-row">
+          <button className="account-switch" disabled={busy} onClick={() => select(activeMode === "login" ? "register" : "login")}>{activeMode === "login" ? "没有账号？创建账号" : "已有账号？返回登录"}</button>
+          {activeMode === "login" && <Link className="account-switch" href="/forgot-password" onClick={close}>忘记密码？</Link>}
+        </div>
+      )}
       {account.user && <div className="account-bottom">
         <button className="secondary" disabled={busy || account.importing} onClick={() => setConfirmClear(!confirmClear)}>清空阅读记录</button>
         <button className="secondary" disabled={busy || account.importing || account.syncing} onClick={() => account.hasPending ? setDiscard(true) : void perform(async () => { await account.logout(); close(); })}>退出登录</button>

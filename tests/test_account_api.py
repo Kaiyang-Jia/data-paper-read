@@ -1,5 +1,6 @@
 """New web accounts: isolated storage, revocation, migration and concurrency."""
 from concurrent.futures import ThreadPoolExecutor
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -209,6 +210,81 @@ class AccountAPITest(unittest.TestCase):
         for _ in range(10):
             response = self.post('login', {'email': 'legacy@example.invalid', 'password': 'wrong-password'})
         self.assertEqual(response.status_code, 429)
+
+    def test_password_reset_flow_and_session_revocation(self):
+        self.start()
+        other = server.app.test_client()
+        other_headers = self.start(other, register=False)
+        csrf = self.client.get('/api/account/session').get_json()['csrfToken']
+        # Without SMTP and without explicit dev flag, production refuses to leak reset codes
+        disabled = self.client.post('/api/account/password/forgot',
+            json={'email': 'first@example.invalid'},
+            headers={'X-CSRF-Token': csrf})
+        self.assertEqual(disabled.status_code, 503)
+
+        with patch.dict(os.environ, {'DATAPAPER_ALLOW_DEV_RESET_CODE': 'true'}):
+            forgot = self.client.post('/api/account/password/forgot',
+                json={'email': 'first@example.invalid'},
+                headers={'X-CSRF-Token': csrf})
+        self.assertEqual(forgot.status_code, 200, forgot.get_json())
+        dev_code = forgot.get_json().get('devCode')
+        self.assertRegex(dev_code or '', r'^\d{6}$')
+
+        wrong = self.client.post('/api/account/password/reset',
+            json={'email': 'first@example.invalid', 'code': '000000' if dev_code != '000000' else '111111',
+                  'password': 'reset-password-123', 'confirmPassword': 'reset-password-123'},
+            headers={'X-CSRF-Token': csrf})
+        self.assertEqual(wrong.status_code, 400)
+
+        reset = self.client.post('/api/account/password/reset',
+            json={'email': 'first@example.invalid', 'code': dev_code,
+                  'password': 'reset-password-123', 'confirmPassword': 'reset-password-123'},
+            headers={'X-CSRF-Token': csrf})
+        self.assertEqual(reset.status_code, 200, reset.get_json())
+        new_csrf = reset.get_json()['csrfToken']
+
+        # Code cannot be reused
+        reuse = self.client.post('/api/account/password/reset',
+            json={'email': 'first@example.invalid', 'code': dev_code,
+                  'password': 'another-password-123', 'confirmPassword': 'another-password-123'},
+            headers={'X-CSRF-Token': new_csrf})
+        self.assertEqual(reuse.status_code, 400)
+
+        # Existing sessions on other devices are revoked
+        self.assertIsNone(other.get('/api/account/session').get_json()['user'])
+        self.assertEqual(other.get('/api/account/library', headers=other_headers).status_code, 401)
+
+        # Can log in with the new password
+        login_res = self.client.post('/api/account/login',
+            json={'email': 'first@example.invalid', 'password': 'reset-password-123'},
+            headers={'X-CSRF-Token': new_csrf})
+        self.assertEqual(login_res.status_code, 200, login_res.get_json())
+
+    def test_proxy_real_ip_isolates_distinct_clients_and_rejects_malformed_ip(self):
+        self.start()
+        csrf = self.client.get('/api/account/session').get_json()['csrfToken']
+        # Exhaust forgot-password IP bucket (limit=20) for abusive IP 203.0.113.99
+        for i in range(20):
+            self.client.post('/api/account/password/forgot',
+                json={'email': f'abuse{i}@example.invalid'},
+                headers={'X-CSRF-Token': csrf, 'X-Real-IP': '203.0.113.99'})
+        blocked = self.client.post('/api/account/password/forgot',
+            json={'email': 'abuse99@example.invalid'},
+            headers={'X-CSRF-Token': csrf, 'X-Real-IP': '203.0.113.99'})
+        self.assertEqual(blocked.status_code, 429)
+
+        # Normal user from a different real IP 198.51.100.8 is NOT locked out!
+        with patch.dict(os.environ, {'DATAPAPER_ALLOW_DEV_RESET_CODE': 'true'}):
+            allowed = self.client.post('/api/account/password/forgot',
+                json={'email': 'first@example.invalid'},
+                headers={'X-CSRF-Token': csrf, 'X-Real-IP': '198.51.100.8'})
+        self.assertEqual(allowed.status_code, 200, allowed.get_json())
+
+        # Malformed header falls back safely to remote_addr without crashing
+        malformed = self.client.post('/api/account/password/forgot',
+            json={'email': 'first@example.invalid'},
+            headers={'X-CSRF-Token': csrf, 'X-Real-IP': 'not-an-ip; drop table'})
+        self.assertIn(malformed.status_code, {200, 429, 503})
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 import { backendUrl } from "../../../lib/backend";
 
-const routes = new Set(["session", "register", "login", "logout", "profile", "password", "library", "favorite", "note", "read", "history/clear", "import", "projects", "project/open", "project/save"]);
+const routes = new Set(["session", "register", "login", "logout", "profile", "password", "password/forgot", "password/reset", "library", "favorite", "note", "read", "history/clear", "import", "projects", "project/open", "project/save"]);
 
 async function proxy(request: Request, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
@@ -25,6 +25,8 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
     if (csrf) headers.set("X-CSRF-Token", csrf);
     const owner = request.headers.get("x-account-user");
     if (owner) headers.set("X-Account-User", owner);
+    const realIp = request.headers.get("x-real-ip")?.trim();
+    if (realIp && realIp.length <= 64) headers.set("X-Real-IP", realIp);
     const response = await fetch(`${backend}/api/account/${route}`, {
       method: request.method, headers, body, redirect: "manual", cache: "no-store",
       signal: AbortSignal.timeout(15000),

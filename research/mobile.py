@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from flask import jsonify, request
-from research.catalog import expand_terms
+from research.search import get_search_index
 
 
 def mobile_date():
@@ -31,15 +31,8 @@ def register_mobile_api(app, load_catalog):
             items = sorted(items[:120], key=lambda a: hashlib.sha256(
                 (day + a['id']).encode('utf-8')).hexdigest())[:6]
         elif query:
-            terms = expand_terms(query, [query.lower()])
-            ranked = []
-            for a in items:
-                title = (a['title'] + ' ' + a['titleCn']).lower()
-                body = ' '.join([a['abstract'], a['interpretationCn'], a['Subject'], a['journal'], ' '.join(a['tags'])]).lower()
-                score = sum(6 if t.lower() in title else 1 if t.lower() in body else 0 for t in terms)
-                if score:
-                    ranked.append((score, a))
-            items = [a for _, a in sorted(ranked, key=lambda pair: -pair[0])]
+            hits = get_search_index(items).score_query(query)
+            items = [hit['article'] for hit in hits]
         start = (page - 1) * 12
         return jsonify(articles=items[start:start + 12], total=len(items),
                        hasMore=start + 12 < len(items), page=page, date=day, summary=result['summary'])
